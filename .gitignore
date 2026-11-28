@@ -11,6 +11,8 @@ worker/backup/**/*.orig
 
 # blender scratch output
 .blender/*.txt
+.blender/extensions/
+.blender/datafiles/
 
 # editor / OS noise
 .vscode/
