@@ -1,0 +1,21 @@
+{
+  "name": "jarvis-wall-e-3d",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "JARVIS / WALL-E 3D viewer — Three.js scene, skins, expressions, rigged clips",
+  "scripts": {
+    "start": "node server.js",
+    "check": "node .tools/check-project.mjs",
+    "check:static": "node .tools/check-project.mjs --no-http",
+    "inspect": "node .tools/glb-inspect.mjs",
+    "tree": "node .tools/glb-tree.mjs",
+    "audit": "node .tools/clip-audit.mjs",
+    "audit:eve": "node .tools/clip-audit.mjs models/eve.glb",
+    "e2e": "node .tools/e2e-viewer.mjs",
+    "e2e:shots": "node .tools/e2e-viewer.mjs --shots",
+    "eve": "node .tools/glb-inspect.mjs models/eve.glb",
+    "desktop": "powershell -NoProfile -ExecutionPolicy Bypass -File .tools/desktop.ps1",
+    "shortcut": "powershell -NoProfile -ExecutionPolicy Bypass -File .tools/install-shortcut.ps1"
+  }
+}

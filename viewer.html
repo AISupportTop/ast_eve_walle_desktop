@@ -1,0 +1,939 @@
+﻿<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>JARVIS — WALL·E &amp; EVE 3D</title>
+<style>
+  :root{ --cyan:#5fe7ff; --ink:#e8f2ff; --muted:#7d8ea6; }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:#04070c;color:var(--ink);
+    font-family:"Segoe UI",Inter,system-ui,sans-serif;overflow:hidden}
+  canvas{display:block}
+  .hud{position:fixed;left:28px;top:24px;pointer-events:none}
+  .brand{font-size:13px;letter-spacing:.4em;font-weight:600;color:#d6eaff}
+  .brand span{color:var(--cyan)}
+  .meta{margin-top:8px;font-size:11.5px;line-height:1.7;color:var(--muted);letter-spacing:.04em}
+  .meta b{color:#a9c4e2;font-weight:600}
+
+  .bar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:0 14px}
+  .dock{position:fixed;left:0;right:0;bottom:20px;display:flex;flex-direction:column;
+    align-items:center;gap:8px;z-index:10;pointer-events:none}
+  .dock .bar{pointer-events:auto}
+  button{font:inherit;font-size:12px;color:#c6d8ee;background:rgba(13,21,35,.66);
+    border:1px solid rgba(120,175,240,.18);padding:9px 14px;border-radius:10px;cursor:pointer;
+    backdrop-filter:blur(8px);transition:.18s}
+  button:hover{background:rgba(26,44,70,.78);border-color:rgba(120,195,255,.4);color:#f0f8ff}
+  button.on{background:#9fe6ff;border-color:#d6f6ff;color:#071019}
+
+  @media (max-height:660px), (max-width:820px){
+    button{font-size:11px;padding:6px 10px}
+    .dock{bottom:12px;gap:6px}
+    .meta{font-size:10.5px;line-height:1.55}
+  }
+
+  .loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+    flex-direction:column;gap:14px;background:#04070c;transition:opacity .5s;z-index:20}
+  .loading.hide{opacity:0;pointer-events:none}
+  .ring{width:44px;height:44px;border-radius:50%;border:2px solid rgba(95,231,255,.18);
+    border-top-color:var(--cyan);animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .loading p{font-size:12px;letter-spacing:.16em;color:#6f86a3;text-transform:uppercase;margin:0}
+
+  .err{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:30;
+    max-width:560px;padding:18px 20px;border-radius:14px;display:none;
+    background:rgba(40,14,18,.94);border:1px solid rgba(255,110,110,.35);color:#ffd7d7;
+    font-size:12.5px;line-height:1.6;white-space:pre-wrap}
+  .err.show{display:block}
+
+  .chars{position:fixed;right:28px;top:24px;display:flex;gap:8px;z-index:15}
+  .chars .tag{font-size:10.5px;letter-spacing:.22em;color:var(--muted);
+    align-self:center;margin-right:4px;text-transform:uppercase}
+</style>
+</head>
+<body>
+
+<div class="hud">
+  <div class="brand">J.A.R.V.I.S<span> · </span>WALL·E &amp; EVE</div>
+  <div class="meta">
+    nhân vật: <b id="mChar">WALL·E</b><br />
+    model: <b id="mName">—</b><br />
+    tam giác: <b id="mTris">—</b> · animation: <b id="mClip">—</b><br />
+    đang phát: <b id="mPlaying">—</b><br />
+    skin: <b id="mSkin">mặc định</b>
+  </div>
+</div>
+
+<div class="chars" id="charBar">
+  <span class="tag">nhân vật</span>
+  <button id="ch0" class="on">WALL·E</button>
+  <button id="ch1">EVE</button>
+</div>
+
+<div class="dock">
+  <div class="bar" id="procBar">
+    <button id="c0" class="on">Đứng yên</button>
+    <button id="c1">Ngó quanh</button>
+    <button id="c2">Vui</button>
+    <button id="c3">Buồn</button>
+    <button id="c4">Suy nghĩ</button>
+    <button id="c5">Ngủ</button>
+    <button id="c6">Chào hỏi</button>
+  </div>
+
+  <div class="bar" id="exprBar">
+    <button id="e0" class="on">Mắt: bình thường</button>
+    <button id="e1">Vui</button>
+    <button id="e2">Buồn</button>
+    <button id="e3">Hoan hỷ</button>
+    <button id="e4">Yêu thương</button>
+  </div>
+
+  <div class="bar" id="skinBar">
+    <button id="s0" class="on">Mặc định</button>
+    <button id="s1">Công nhân</button>
+    <button id="s2">Văn phòng</button>
+    <button id="s3">Kỹ sư</button>
+    <button id="s4">Quản lý</button>
+  </div>
+
+  <div class="bar" id="bakedBar" style="display: none">
+    <button id="k0" class="on">Idle</button>
+    <button id="k1">Vẫy tay</button>
+    <button id="k2">Nhặt đồ</button>
+    <button id="k3">Đặt xuống</button>
+  </div>
+
+  <div class="bar">
+    <button id="bAnim">Biểu diễn</button>
+    <button id="bRotate">Xoay tự động</button>
+    <button id="bReset">Về góc mặc định</button>
+    <button id="bA">Model A</button>
+    <button id="bB">Model B</button>
+  </div>
+</div>
+
+<div class="loading" id="loading">
+  <div class="ring"></div>
+  <p>đang tải model…</p>
+</div>
+
+<div class="err" id="err"></div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "/vendor/three.module.js",
+    "three/addons/": "/vendor/addons/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const $ = (id) => document.getElementById(id);
+const showError = (msg) => {
+  const el = $('err');
+  el.textContent = msg;
+  el.classList.add('show');
+};
+window.addEventListener('error', (e) => showError('Lỗi: ' + (e.message || e.type)));
+window.addEventListener('unhandledrejection', (e) => showError('Lỗi: ' + (e.reason?.message || e.reason)));
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#04070c');
+scene.fog = new THREE.Fog('#04070c', 9, 22);
+
+const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(3.4, 2.1, 4.6);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.target.set(0, 1.15, 0);
+controls.minDistance = 1.6;
+controls.maxDistance = 12;
+controls.maxPolarAngle = Math.PI * 0.495;
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.05).texture;
+
+const hemi = new THREE.HemisphereLight('#8fb8ff', '#0a0f18', 0.55);
+scene.add(hemi);
+
+const key = new THREE.DirectionalLight('#fff1dc', 2.6);
+key.position.set(4, 7, 5);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.near = 0.5;
+key.shadow.camera.far = 25;
+key.shadow.camera.left = -6;
+key.shadow.camera.right = 6;
+key.shadow.camera.top = 6;
+key.shadow.camera.bottom = -6;
+key.shadow.bias = -0.0004;
+scene.add(key);
+
+const rim = new THREE.DirectionalLight('#5fe7ff', 1.5);
+rim.position.set(-5, 3, -4);
+scene.add(rim);
+
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(9, 64),
+  new THREE.MeshStandardMaterial({ color: '#0a1017', roughness: 0.92, metalness: 0.1 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const ring = new THREE.Mesh(
+  new THREE.RingGeometry(2.4, 2.46, 96),
+  new THREE.MeshBasicMaterial({ color: '#2b6f8f', transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+);
+ring.rotation.x = -Math.PI / 2;
+ring.position.y = 0.002;
+scene.add(ring);
+
+const loader = new GLTFLoader();
+
+// Per-character wiring: model file, clip buttons, one-shot clips, which UI rows apply.
+const CHARACTERS = {
+  walle: {
+    label: 'WALL·E',
+    model: '/models/wall-e-rigged.glb',
+    fallback: { url: '/models/wall-e-keys.glb', label: 'wall-e-keys.glb' },
+    clips: [
+      { name: 'Scene.002', button: 'k0', label: 'Idle' },
+      { name: 'Wave', button: 'k1', label: 'Vẫy tay' },
+      { name: 'PickUp', button: 'k2', label: 'Nhặt đồ' },
+      { name: 'PutDown', button: 'k3', label: 'Đặt xuống' },
+    ],
+    oneShot: ['Wave', 'PickUp', 'PutDown'],
+    panels: { skin: true, expr: true, proc: true, models: true },
+  },
+  eve: {
+    label: 'EVE',
+    model: '/models/eve.glb',
+    clips: [
+      { name: 'EveHover', button: 'k0', label: 'Lơ lửng' },
+      { name: 'EveWave', button: 'k1', label: 'Vẫy tay' },
+      { name: 'EveLook', button: 'k2', label: 'Nhìn quanh' },
+      { name: 'EveBlink', button: 'k3', label: 'Nháy mắt' },
+    ],
+    oneShot: ['EveWave', 'EveBlink'],
+    panels: { skin: false, expr: false, proc: false, models: false },
+  },
+};
+let activeChar = 'walle';
+let BAKED_CLIPS = CHARACTERS[activeChar].clips;
+let mixer = null, actions = Object.create(null), current = null, activeBakedName = null;
+let animOn = true, autoRotate = false;
+
+function clearCurrent() {
+  if (mixer) {
+    mixer.stopAllAction();
+    if (current) mixer.uncacheRoot(current);
+    mixer = null;
+  }
+  actions = Object.create(null);
+  activeBakedName = null;
+  $('mPlaying').textContent = '—';
+  if (current) {
+    scene.remove(current);
+    current.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) {
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) {
+          for (const k of Object.keys(m)) {
+            const v = m[k];
+            if (v && v.isTexture) v.dispose();
+          }
+          m.dispose();
+        }
+      }
+    });
+    current = null;
+  }
+  baseColors.clear();
+  partMeshes.length = 0;
+  clearExpr();
+}
+
+function fitObject(root, targetHeight = 2.6) {
+  const box = new THREE.Box3().setFromObject(root);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  const scale = targetHeight / Math.max(size.y, 0.0001);
+  root.scale.setScalar(scale);
+  box.setFromObject(root);
+  const center = new THREE.Vector3();
+  box.getCenter(center);
+  root.position.x -= center.x;
+  root.position.z -= center.z;
+  root.position.y -= box.min.y;
+
+  const radius = Math.max(size.x, size.z) * scale;
+  controls.minDistance = Math.max(1.4, radius * 1.1);
+  controls.maxDistance = 12;
+  return { size: size.multiplyScalar(scale), radius };
+}
+
+function loadModel(url, label, charKey = activeChar) {
+  $('loading').classList.remove('hide');
+  clearCurrent();
+  activeChar = charKey;
+  BAKED_CLIPS = CHARACTERS[charKey].clips;
+  applyCharUI(charKey);
+  loader.load(url, (gltf) => {
+    const cfg = CHARACTERS[charKey];
+    if (cfg.fallback && url === cfg.model && !gltf.animations.length) {
+      loadModel(cfg.fallback.url, cfg.fallback.label, charKey);
+      return;
+    }
+    const root = gltf.scene;
+    root.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+        if (o.material) {
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) { m.envMapIntensity = 0.9; if (!baseColors.has(m)) baseColors.set(m, { color: m.color.clone(), metalness: m.metalness, roughness: m.roughness }); }
+          const mm = mats[0];
+          if (mm && !mm.transparent) {
+            const nm = (o.name || '') + ' ' + (o.parent?.name || '');
+            partMeshes.push({ obj: o, orig: mm, kind: /track|base|back|hand/i.test(nm) ? 'dark' : 'body', skinMat: null });
+          }
+        }
+      }
+    });
+
+    const { size } = fitObject(root);
+    scene.add(root);
+    current = root;
+    if (gltf.animations.length) {
+      mixer = new THREE.AnimationMixer(root);
+      const loopClip = BAKED_CLIPS[0].name;
+      const oneShot = CHARACTERS[charKey].oneShot || [];
+      mixer.addEventListener('finished', (event) => {
+        const finishedName = event.action.getClip().name;
+        if (activeBakedName === finishedName && finishedName !== loopClip && actions[loopClip]) {
+          playBaked(loopClip);
+        }
+      });
+      for (const clip of gltf.animations) {
+        const action = mixer.clipAction(clip);
+        if (clip.name === loopClip) {
+          action.setLoop(THREE.LoopRepeat, Infinity);
+        } else if (oneShot.includes(clip.name)) {
+          action.setLoop(THREE.LoopOnce, 1);
+          action.clampWhenFinished = true;
+        } else {
+          action.setLoop(THREE.LoopRepeat, Infinity);
+        }
+        actions[clip.name] = action;
+      }
+    }
+    applySkin(CHARACTERS[charKey].panels.skin ? activeSkin : '');
+    applyExpr(CHARACTERS[charKey].panels.expr ? activeExpr : '');
+
+    let tris = 0;
+    root.traverse((o) => {
+      if (o.isMesh && o.geometry?.index) tris += o.geometry.index.count / 3;
+      else if (o.isMesh && o.geometry?.attributes?.position) tris += o.geometry.attributes.position.count / 3;
+    });
+
+    $('mName').textContent = label;
+    $('mTris').textContent = Math.round(tris).toLocaleString('vi-VN');
+    const bakedClips = BAKED_CLIPS.filter(({ name }) => actions[name]);
+    $('mClip').textContent = bakedClips.length
+      ? bakedClips.map(({ name }) => {
+        const clip = gltf.animations.find((a) => a.name === name);
+        return name + ' (' + clip.duration.toFixed(1) + 's)';
+      }).join(' · ')
+      : (gltf.animations.length ? gltf.animations.map(a => a.name + ' (' + a.duration.toFixed(1) + 's)').join(' · ') : 'không có');
+    $('bakedBar').style.display = bakedClips.length ? 'flex' : 'none';
+    for (const { name, button, label: btnLabel } of BAKED_CLIPS) {
+      const btn = $(button);
+      btn.textContent = btnLabel;
+      btn.disabled = !actions[name];
+      btn.classList.toggle('on', name === BAKED_CLIPS[0].name && !!actions[name]);
+    }
+    captureBase();
+    setClip('idle');
+    const firstClip = BAKED_CLIPS.find(({ name }) => actions[name]);
+    if (firstClip) playBaked(firstClip.name);
+
+    // frame the model above the control dock (a little margin so the head is not clipped;
+    // narrow windows pull the camera back)
+    controls.target.set(0, size.y * 0.38, 0);
+    const aspectAdj = Math.max(1, 1.05 / Math.max(0.2, camera.aspect));
+    const d = Math.max(size.y, size.x) * 2.45 * aspectAdj;
+    camera.position.set(d * 0.62, size.y * 0.84, d * 0.95);
+    controls.update();
+    $('loading').classList.add('hide');
+  }, undefined, (e) => {
+    $('loading').classList.add('hide');
+    const cfg = CHARACTERS[charKey];
+    if (cfg.fallback && url === cfg.model) {
+      console.warn(cfg.model + ' failed, falling back to ' + cfg.fallback.label, e);
+      loadModel(cfg.fallback.url, cfg.fallback.label, charKey);
+      return;
+    }
+    showError('Không tải được model:\n' + url + '\n' + (e?.message || e));
+  });
+}
+
+/* ---- character switch ---- */
+function applyCharUI(key) {
+  const cfg = CHARACTERS[key];
+  $('mChar').textContent = cfg.label;
+  $('skinBar').style.display = cfg.panels.skin ? 'flex' : 'none';
+  $('exprBar').style.display = cfg.panels.expr ? 'flex' : 'none';
+  $('procBar').style.display = cfg.panels.proc ? 'flex' : 'none';
+  $('bA').style.display = cfg.panels.models ? '' : 'none';
+  $('bB').style.display = cfg.panels.models ? '' : 'none';
+  $('ch0').classList.toggle('on', key === 'walle');
+  $('ch1').classList.toggle('on', key === 'eve');
+}
+
+function setChar(key) {
+  if (!CHARACTERS[key]) return;
+  if (key === activeChar && current) return;
+  // skins/expressions are authored against WALL·E anchors — reset them for EVE
+  activeSkin = '';
+  activeExpr = lidTarget = 0;
+  document.querySelectorAll('.bar button[id^="s"]').forEach((b) => b.classList.remove('on'));
+  $('s0').classList.add('on');
+  document.querySelectorAll('.bar button[id^="e"]').forEach((b) => b.classList.remove('on'));
+  $('e0').classList.add('on');
+  const cfg = CHARACTERS[key];
+  loadModel(cfg.model, cfg.model.split('/').pop(), key);
+}
+$('ch0').onclick = () => setChar('walle');
+$('ch1').onclick = () => setChar('eve');
+
+/* ---- skins ---- */
+let skinsData = null;
+try {
+  const res = await fetch('/skins.json');
+  if (res.ok) skinsData = await res.json();
+} catch (e) { console.warn('skins.json', e); }
+
+let activeSkin = '';
+const propMeshes = [];
+const partMeshes = [];
+const baseColors = new Map();
+
+function clearProps() {
+  for (const m of propMeshes) {
+    if (m.parent) m.parent.remove(m);
+    m.geometry.dispose();
+    m.material.dispose();
+  }
+  propMeshes.length = 0;
+}
+
+/* ---- grime ---- */
+const grimeCache = new Map();
+function grimeTexture(level) {
+  const key = Math.round(level * 10);
+  if (grimeCache.has(key)) return grimeCache.get(key);
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const x = c.getContext('2d');
+  x.fillStyle = '#ffffff';
+  x.fillRect(0, 0, 256, 256);
+  let seed = key * 9301 + 49297;
+  const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+  for (let i = 0; i < Math.floor(140 * level); i++) {
+    const r = 2 + rnd() * 12 * level;
+    x.fillStyle = `rgba(${40 + (rnd() * 40 | 0)},${30 + (rnd() * 30 | 0)},${20 + (rnd() * 20 | 0)},${0.1 + rnd() * 0.24})`;
+    x.beginPath();
+    x.arc(rnd() * 256, rnd() * 256, r, 0, Math.PI * 2);
+    x.fill();
+  }
+  x.strokeStyle = `rgba(40,30,20,${0.12 + 0.18 * level})`;
+  x.lineWidth = 1;
+  for (let i = 0; i < Math.floor(28 * level); i++) {
+    const sx = rnd() * 256, sy = rnd() * 256;
+    x.beginPath();
+    x.moveTo(sx, sy);
+    x.lineTo(sx + (rnd() - 0.5) * 40, sy + rnd() * 26);
+    x.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(2, 2);
+  t.colorSpace = THREE.SRGBColorSpace;
+  grimeCache.set(key, t);
+  return t;
+}
+
+function applySkin(id) {
+  activeSkin = id || '';
+  clearProps();
+
+  baseColors.forEach((rec, mat) => {
+    mat.color.copy(rec.color);
+    if (mat.metalness !== undefined) mat.metalness = rec.metalness;
+    if (mat.roughness !== undefined) mat.roughness = rec.roughness;
+    mat.needsUpdate = true;
+  });
+
+  const pal = activeSkin ? skinsData?.skins?.[activeSkin]?.palette : null;
+  for (const pt of partMeshes) {
+    if (pal?.plain) {
+      if (!pt.skinMat) {
+        pt.skinMat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          metalness: pal.metalness,
+          roughness: pal.roughness,
+          normalMap: pt.orig.normalMap || null,
+        });
+        pt.skinMat.envMapIntensity = 0.9;
+      }
+      pt.skinMat.color.set(pt.kind === 'dark' ? pal.dark : pal.body);
+      pt.skinMat.metalness = pal.metalness;
+      pt.skinMat.roughness = pal.roughness;
+      const gtex = pal.grime > 0 ? grimeTexture(pal.grime) : null;
+      if (pt.skinMat.map !== gtex) { pt.skinMat.map = gtex; pt.skinMat.needsUpdate = true; }
+      pt.obj.material = pt.skinMat;
+    } else {
+      pt.obj.material = pt.orig;
+    }
+  }
+
+  const skin = activeSkin ? skinsData?.skins?.[activeSkin] : null;
+  $('mSkin').textContent = skin ? skin.label : 'mặc định';
+  if (!skin || !current) return;
+
+  for (const p of skin.props) {
+    const anchor = current.getObjectByName(p.anchor);
+    if (!anchor) { console.warn('missing anchor', p.anchor); continue; }
+    const mat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(p.color),
+      metalness: p.metal ?? 0.4,
+      roughness: p.rough ?? 0.5,
+      transparent: (p.opacity ?? 1) < 1,
+      opacity: p.opacity ?? 1,
+      emissive: new THREE.Color(p.emissive ? p.color : 0x000000),
+      emissiveIntensity: p.emissive ?? 0,
+    });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(p.size[0], p.size[1], p.size[2]), mat);
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.fromArray(p.matrix);
+    mesh.castShadow = true;
+    anchor.add(mesh);
+    propMeshes.push(mesh);
+  }
+}
+
+const skinIds = ['', 'worker', 'office', 'engineer', 'leader'];
+['s0', 's1', 's2', 's3', 's4'].forEach((bid, i) => {
+  $(bid).onclick = () => {
+    document.querySelectorAll('.bar button[id^="s"]').forEach(b => b.classList.remove('on'));
+    $(bid).classList.add('on');
+    applySkin(skinIds[i]);
+  };
+});
+
+/* ---- expressions ---- */
+let exprData = null;
+try {
+  const res = await fetch('/expressions.json');
+  if (res.ok) exprData = await res.json();
+} catch (e) { console.warn('expressions.json', e); }
+
+let activeExpr = '';
+const exprMeshes = [];
+let lidMeshes = [];
+let lidTarget = 0, lidValue = 0, blinkT = -1, nextBlink = 3;
+
+function ensureLids() {
+  if (lidMeshes.length || !current || !exprData) return;
+  const anchor = current.getObjectByName('eyes_low');
+  if (!anchor) return;
+  // Eyelids are authored in expressions.json as props of type "lid"; their matrices live in the
+  // same space as the disc/box props, which do land on the eyes. The old code positioned them from
+  // eye.centers / eye.z (a different space), which threw the panels ~2 m behind the head and left
+  // two brown bars floating in the sky. Reuse the authored matrix; tick() only drives the height.
+  const src = exprData.expressions?.[activeExpr] || exprData.expressions?.happy;
+  if (!src?.props) return;
+  const r = exprData.eye?.r ?? 0.31;
+  for (const p of src.props.filter((q) => q.type === 'lid')) {
+    const mat = new THREE.Matrix4().fromArray(p.matrix);
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const scl = new THREE.Vector3();
+    mat.decompose(pos, quat, scl);
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(p.size[0], 1, p.size[2]),
+      new THREE.MeshStandardMaterial({
+        color: new THREE.Color(p.color),
+        metalness: p.metal ?? 0.6,
+        roughness: p.rough ?? 0.35,
+      })
+    );
+    mesh.position.copy(pos);
+    mesh.quaternion.copy(quat);
+    mesh.scale.set(scl.x, p.size[1], scl.z);
+    mesh.castShadow = true;
+    mesh.name = 'lid' + lidMeshes.length;
+    anchor.add(mesh);
+    // tick() computes position.y = cy + r - h / 2, so fold the authored top edge into cy to keep
+    // the lid hanging from the same line while its height eases between open and closed.
+    lidMeshes.push({ mesh, cy: pos.y + p.size[1] / 2 - r, r });
+  }
+}
+
+function clearExpr() {
+  for (const m of exprMeshes) {
+    if (m.parent) m.parent.remove(m);
+    m.geometry.dispose();
+    m.material.dispose();
+  }
+  exprMeshes.length = 0;
+  for (const L of lidMeshes) {
+    if (L.mesh.parent) L.mesh.parent.remove(L.mesh);
+    L.mesh.geometry.dispose();
+    L.mesh.material.dispose();
+  }
+  lidMeshes = [];
+  lidValue = 0;
+  blinkT = -1;
+}
+
+function applyExpr(id) {
+  activeExpr = id || '';
+  clearExpr();
+  lidTarget = 0;
+  const ex = activeExpr ? exprData?.expressions?.[activeExpr] : null;
+  if (!ex || !current) return;
+  lidTarget = ex.lid ?? 0;
+  ensureLids();
+  for (const p of ex.props) {
+    if (p.type === 'lid') continue;
+    const anchor = current.getObjectByName(p.anchor);
+    if (!anchor) { console.warn('missing anchor', p.anchor); continue; }
+    const mat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(p.color),
+      metalness: p.metal ?? 0.2,
+      roughness: p.rough ?? 0.4,
+      transparent: (p.opacity ?? 1) < 1,
+      opacity: p.opacity ?? 1,
+      emissive: new THREE.Color(p.emissive ? p.color : 0x000000),
+      emissiveIntensity: (p.emissive ?? 0) * 0.8,
+      side: THREE.DoubleSide,
+    });
+    const geo = p.type === 'disc'
+      ? new THREE.CircleGeometry(p.size[0], 24)
+      : new THREE.BoxGeometry(p.size[0], p.size[1], p.size[2]);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.fromArray(p.matrix);
+    anchor.add(mesh);
+    exprMeshes.push(mesh);
+  }
+}
+
+const exprIds = ['', 'happy', 'sad', 'joyful', 'loving'];
+['e0', 'e1', 'e2', 'e3', 'e4'].forEach((bid, i) => {
+  $(bid).onclick = () => {
+    document.querySelectorAll('.bar button[id^="e"]').forEach(b => b.classList.remove('on'));
+    $(bid).classList.add('on');
+    applyExpr(exprIds[i]);
+  };
+});
+
+
+/* ---- procedural animation clips ---- */
+const animBase = new Map();
+const ANIM_NODES = ['eyes_low', 'neck_low', 'hand_low.001', 'hand_low.002', 'body_low'];
+
+function findNode(name) {
+  if (!current) return null;
+  // GLTFLoader sanitises node names (three strips dots: hand_low.001_wall_e_0 -> hand_low001_wall_e_0).
+  return current.getObjectByName(name)
+    || current.getObjectByName(name.replace(/\./g, '_'))
+    || current.getObjectByName(name.replace(/\./g, ''));
+}
+
+function captureBase() {
+  animBase.clear();
+  for (const n of ANIM_NODES) {
+    const o = resolveAnimNode(n);
+    if (o) animBase.set(n, { q: o.quaternion.clone(), p: o.position.clone() });
+  }
+}
+
+function resolveAnimNode(name) {
+  if (name === 'hand_low.001') return findNode('hand_low.001_wall_e_0') || findNode('hand_low.001');
+  if (name === 'hand_low.002') return findNode('hand_low.002_wall_e_0') || findNode('hand_low.002');
+  return findNode(name);
+}
+
+const CLIPS = {
+  idle: { expr: '', lid: 0, fn: (t) => ({ head: [Math.sin(t * 0.8) * 0.03, Math.sin(t * 0.37) * 0.09, Math.sin(t * 0.5) * 0.02], bodyY: Math.sin(t * 1.2) * 0.006 }) },
+  look: { expr: '', lid: 0.06, fn: (t) => ({ head: [Math.sin(t * 1.3) * 0.05, Math.sin(t * 0.7) * 0.38, 0], neck: [0, Math.sin(t * 0.7) * 0.18, 0] }) },
+  happy: { expr: 'happy', lid: 0.3, fn: (t) => ({ head: [-0.05 + Math.sin(t * 6) * 0.03, 0, Math.sin(t * 6) * 0.05], bodyY: Math.abs(Math.sin(t * 6)) * 0.02 }) },
+  sad: { expr: 'sad', lid: 0.52, fn: (t) => ({ head: [0.18 + Math.sin(t * 1.2) * 0.02, 0, 0.05], neck: [0.1, 0, 0], bodyY: -0.012 }) },
+  think: { expr: '', lid: 0.14, fn: (t) => ({ head: [-0.18, Math.sin(t * 0.6) * 0.12, 0.06], neck: [-0.08, 0, 0] }) },
+  sleep: { expr: '', lid: 1, fn: (t) => ({ head: [0.12, 0, 0.03], bodyY: Math.sin(t * 0.8) * 0.004 }) },
+  wave: { expr: 'happy', lid: 0.25, fn: (t) => ({ head: [0, 0.1, Math.sin(t * 3) * 0.03], bodyY: Math.abs(Math.sin(t * 4)) * 0.015 }) },
+};
+
+let activeClip = 'idle';
+let autoPlay = false;
+let autoTimer = 7;
+
+function setClip(id) {
+  if (mixer) mixer.stopAllAction();
+  activeBakedName = null;
+  $('mPlaying').textContent = '—';
+  document.querySelectorAll('#bakedBar button').forEach((b) => b.classList.remove('on'));
+  activeClip = id;
+  const c = CLIPS[id];
+  if (!c) return;
+  applyExpr(c.expr || '');
+  lidTarget = c.lid ?? 0;
+  ensureLids();
+  applyAnim('hand_low.001', null);
+  applyAnim('hand_low.002', null);
+}
+
+function applyAnim(name, rot) {
+  const b = animBase.get(name);
+  if (activeBakedName && (name === 'hand_low.001' || name === 'hand_low.002')) return;
+  const node = resolveAnimNode(name);
+  if (!b || !node) return;
+  node.position.copy(b.p);
+  if (!rot) { node.quaternion.copy(b.q); return; }
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2], 'XYZ'));
+  node.quaternion.copy(b.q).multiply(q);
+}
+
+['c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6'].forEach((bid, i) => {
+  const ids = ['idle', 'look', 'happy', 'sad', 'think', 'sleep', 'wave'];
+  $(bid).onclick = () => {
+    document.querySelectorAll('.bar button[id^="c"]').forEach(b => b.classList.remove('on'));
+    $(bid).classList.add('on');
+    setClip(ids[i]);
+  };
+});
+
+function playBaked(name) {
+  const next = actions[name];
+  if (!mixer || !next) return;
+
+  const previous = activeBakedName ? actions[activeBakedName] : null;
+  for (const action of Object.values(actions)) {
+    if (action !== previous && action !== next) action.stop();
+  }
+
+  next.reset();
+  next.enabled = true;
+  next.setEffectiveWeight(1);
+  next.setEffectiveTimeScale(1);
+  next.play();
+  if (previous && previous !== next && previous.enabled) {
+    previous.crossFadeTo(next, 0.25, false);
+  } else {
+    next.fadeIn(0.25);
+  }
+  // a manual clip choice wins over the procedural auto-cycle
+  if (autoPlay) {
+    autoPlay = false;
+    $('bAnim').classList.remove('on');
+  }
+
+  activeBakedName = name;
+  $('mPlaying').textContent = name;
+  document.querySelectorAll('.bar button[id^="c"]').forEach((b) => b.classList.remove('on'));
+  for (const { name: clipName, button } of BAKED_CLIPS) {
+    $(button).classList.toggle('on', clipName === name);
+  }
+}
+
+for (const { name, button } of BAKED_CLIPS) {
+  $(button).onclick = () => playBaked(name);
+}
+
+$('bAnim').onclick = () => {
+  autoPlay = !autoPlay;
+  $('bAnim').classList.toggle('on', autoPlay);
+  autoTimer = 0.2;
+};
+$('bRotate').onclick = () => {
+  autoRotate = !autoRotate;
+  $('bRotate').classList.toggle('on', autoRotate);
+};
+$('bReset').onclick = () => {
+  if (!current) return;
+  const box = new THREE.Box3().setFromObject(current);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  controls.target.set(0, size.y * 0.38, 0);
+  camera.position.set(size.y * 1.55, size.y * 0.86, size.y * 2.4);
+  controls.update();
+};
+$('bA').onclick = () => loadModel('/models/wall-e-a.glb', 'wall-e-a.glb', 'walle');
+$('bB').textContent = 'Model Keys';
+$('bB').onclick = () => loadModel('/models/wall-e-keys.glb', 'wall-e-keys.glb', 'walle');
+
+const clock = new THREE.Clock();
+function tick() {
+  requestAnimationFrame(tick);
+  const dt = clock.getDelta();
+  const now = performance.now() / 1000;
+
+  if (mixer && animOn) mixer.update(dt);
+  if (autoRotate && current) current.rotation.y += dt * 0.4;
+
+  // procedural clips
+  if (autoPlay) {
+    autoTimer -= dt;
+    if (autoTimer <= 0) {
+      if (activeChar === 'eve') {
+        // EVE has no procedural rig — cycle its baked clips instead
+        const names = BAKED_CLIPS.map((c) => c.name).filter((n) => actions[n]);
+        if (names.length) playBaked(names[(names.indexOf(activeBakedName) + 1) % names.length]);
+        autoTimer = 4.2;
+      } else {
+        const ids = Object.keys(CLIPS);
+        const i = (ids.indexOf(activeClip) + 1) % ids.length;
+        setClip(ids[i]);
+        autoTimer = 7;
+      }
+    }
+  }
+  const clip = CLIPS[activeClip];
+  if (!activeBakedName && clip && animBase.size) {
+    const o = clip.fn(now);
+    applyAnim('eyes_low', o.head);
+    applyAnim('neck_low', o.neck);
+    // arms intentionally left at rest: their node pivot sits at the body centre,
+    // so rotating them swings the whole arm off the body.
+    const bb = animBase.get('body_low');
+    const bn = findNode('body_low');
+    if (bb && bn) { bn.position.copy(bb.p); if (o.bodyY) bn.position.y += o.bodyY; }
+  }
+
+  // eyelids: ease to expression target, plus periodic blink
+  lidValue += (lidTarget - lidValue) * Math.min(1, dt * 9);
+  nextBlink -= dt;
+  if (nextBlink <= 0 && blinkT < 0) {
+    blinkT = now;
+    nextBlink = 2.4 + Math.random() * 4.2;
+  }
+  let blink = 0;
+  if (blinkT >= 0) {
+    const k = (now - blinkT) / 0.17;
+    if (k >= 1) blinkT = -1;
+    else blink = Math.sin(Math.PI * k);
+  }
+  if (lidMeshes.length) {
+    const cover = Math.max(lidValue, blink);
+    for (const L of lidMeshes) {
+      const h = Math.max(0.02, cover * 2 * L.r);
+      L.mesh.scale.y = h;
+      L.mesh.position.y = L.cy + L.r - h / 2;
+    }
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+tick();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// Deep link: viewer.html?char=eve opens EVE straight away (used by the desktop shortcut).
+const startChar = new URLSearchParams(location.search).get('char') === 'eve' ? 'eve' : 'walle';
+setChar(startChar);
+
+// Debug/automation hook: lets headless checks inspect the live scene and drive the clips.
+window.__jarvis = {
+  get root() { return current; },
+  get mixer() { return mixer; },
+  get baked() { return activeBakedName; },
+  get char() { return activeChar; },
+  characters: CHARACTERS,
+  setChar,
+  lids() {
+    return lidMeshes.map((L) => ({
+      name: L.mesh.name, y: +L.mesh.position.y.toFixed(3), sy: +L.mesh.scale.y.toFixed(3),
+      cy: +L.cy.toFixed(3), r: L.r, visible: L.mesh.visible, parent: L.mesh.parent?.name,
+    }));
+  },
+  camera, controls, playBaked,
+  get actions() { return actions; },
+  nodeWorld(name) {
+    if (!current) return null;
+    for (const c of [name, name.replace(/\./g, '_'), name.replace(/\./g, '')]) {
+      const o = current.getObjectByName(c);
+      if (!o) continue;
+      const e = o.matrixWorld.elements;
+      return [e[12], e[13], e[14]].map((v) => Math.round(v * 1000) / 1000);
+    }
+    return null;
+  },
+  // Screen-space audit: every mesh's world bbox → centre in px + world coords + triangle count.
+  // Used by `npm run e2e -- --probe` to find geometry that renders where it should not.
+  probe() {
+    if (!current) return [];
+    const out = [];
+    const w = innerWidth, h = innerHeight;
+    current.updateMatrixWorld(true);
+    current.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      const bb = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
+      const c = bb.getCenter(new THREE.Vector3());
+      const p = c.clone().project(camera);
+      out.push({
+        name: o.name || (o.parent && o.parent.name) || '?',
+        sx: Math.round((p.x * 0.5 + 0.5) * w),
+        sy: Math.round((-p.y * 0.5 + 0.5) * h),
+        size: [bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z]
+          .map((n) => Math.round(n * 1000) / 1000),
+        world: [c.x, c.y, c.z].map((n) => Math.round(n * 1000) / 1000),
+        tris: Math.round((o.geometry.index ? o.geometry.index.count
+          : o.geometry.attributes.position.count) / 3),
+      });
+    });
+    return out.sort((a, b) => a.sy - b.sy);
+  },
+};
+</script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
+

@@ -1,0 +1,3 @@
+﻿LIST.txt 0
+rig-anim.py.orig 4173
+wall-e-rigged.glb.orig 16921320

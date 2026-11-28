@@ -1,0 +1,18 @@
+# dependencies / build leftovers
+node_modules/
+.package-lock.json
+
+# worker runtime evidence: logs, screenshots, per-task reports are not source
+worker/logs/
+worker/out/
+worker/backup/**/*.glb
+worker/backup/**/*.glb.orig
+worker/backup/**/*.orig
+
+# blender scratch output
+.blender/*.txt
+
+# editor / OS noise
+.vscode/
+Thumbs.db
+desktop.ini
