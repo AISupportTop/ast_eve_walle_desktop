@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "JARVIS / WALL-E 3D viewer — Three.js scene, skins, expressions, rigged clips",
+  "main": "electron/main.mjs",
+  "description": "WALL-E & EVE 3D Desktop Pet & Viewer — Three.js + Electron (Windows 10/11 64-bit)",
   "scripts": {
     "start": "node server.js",
     "test": "node --test .tools/server.test.mjs .tools/clip-audit.test.mjs",
@@ -17,10 +18,49 @@
     "e2e:shots": "node .tools/e2e-viewer.mjs --shots",
     "eve": "node .tools/glb-inspect.mjs models/eve.glb",
     "pet": "node .tools/run-pet.mjs",
+    "build:win": "electron-builder --win --x64",
+    "build:portable": "electron-builder --win portable --x64",
     "desktop": "powershell -NoProfile -ExecutionPolicy Bypass -File .tools/desktop.ps1",
     "shortcut": "powershell -NoProfile -ExecutionPolicy Bypass -File .tools/install-shortcut.ps1"
   },
+  "build": {
+    "appId": "com.walle.eve.desktoppet",
+    "productName": "WALL-E & EVE Desktop Pet",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**/*",
+      "server.js",
+      "pet.html",
+      "viewer.html",
+      "skins.json",
+      "expressions.json",
+      "vendor/**/*",
+      "models/wall-e-rigged.glb",
+      "models/eve.glb"
+    ],
+    "extraResources": [
+      {
+        "from": ".tools/stt.py",
+        "to": "stt.py"
+      }
+    ],
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  },
   "devDependencies": {
-    "electron": "^45.5.0"
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
   }
 }

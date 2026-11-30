@@ -1,7 +1,10 @@
 # dependencies / build leftovers
 node_modules/
+dist/
 .package-lock.json
 __pycache__/
+config.json
+.env
 
 # worker runtime evidence: logs, screenshots, per-task reports are not source
 worker/logs/

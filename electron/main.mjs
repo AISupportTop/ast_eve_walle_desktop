@@ -8,7 +8,10 @@ import { fileURLToPath } from 'node:url';
 import { createViewerServer } from '../server.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = app.isPackaged ? app.getAppPath() : path.resolve(__dirname, '..');
+const STT_SCRIPT = app.isPackaged
+  ? path.join(process.resourcesPath, 'stt.py')
+  : path.join(ROOT, '.tools', 'stt.py');
 
 let server = null;
 let serverUrl = '';
@@ -30,11 +33,49 @@ const STARTUP_LNK = path.join(
   'WALL-E & EVE Desktop Pet.lnk'
 );
 
+const DEFAULT_CONFIG = {
+  aiMode: 'auto', // 'auto' (LM Studio -> Gemini) | 'lmstudio' | 'gemini'
+  lmStudioUrl: 'http://127.0.0.1:1234',
+  geminiApiKey: '',
+  geminiModel: 'gemini-2.5-flash-lite',
+};
+let userConfig = { ...DEFAULT_CONFIG };
+const chatHistory = [];
+
+function getConfigPath() {
+  return path.join(app.getPath('userData'), 'config.json');
+}
+
+function loadUserConfig() {
+  const cfgPath = getConfigPath();
+  try {
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      userConfig = { ...DEFAULT_CONFIG, ...parsed };
+      return;
+    }
+  } catch { /* fallback to defaults */ }
+  userConfig = { ...DEFAULT_CONFIG };
+}
+
+function saveUserConfig() {
+  const cfgPath = getConfigPath();
+  fs.mkdirSync(path.dirname(cfgPath), { recursive: true });
+  fs.writeFileSync(cfgPath, JSON.stringify(userConfig, null, 2) + os.EOL, 'utf8');
+}
+
 function isAutoStartEnabled() {
+  if (app.isPackaged) {
+    return Boolean(app.getLoginItemSettings().openAtLogin);
+  }
   return fs.existsSync(STARTUP_LNK);
 }
 
 function setAutoStart(enable) {
+  if (app.isPackaged) {
+    app.setLoginItemSettings({ openAtLogin: Boolean(enable) });
+    return Promise.resolve(isAutoStartEnabled());
+  }
   return new Promise((resolve) => {
     const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, '.tools', 'install-pet-startup.ps1')];
     if (!enable) args.push('-RemoveStartup');
@@ -152,6 +193,37 @@ function rebuildTrayMenu() {
     {
       label: '🩺 WALL·E kiểm tra máy ngay',
       click: () => sendCommand('check-health'),
+    },
+    {
+      label: '🤖 Chế độ AI trò chuyện',
+      submenu: [
+        {
+          label: 'Tự động (LM Studio → Gemini)',
+          type: 'radio',
+          checked: userConfig.aiMode === 'auto',
+          click: () => { userConfig.aiMode = 'auto'; saveUserConfig(); rebuildTrayMenu(); },
+        },
+        {
+          label: 'Chỉ LM Studio (Offline, model nhẹ 1.5B–3B)',
+          type: 'radio',
+          checked: userConfig.aiMode === 'lmstudio',
+          click: () => { userConfig.aiMode = 'lmstudio'; saveUserConfig(); rebuildTrayMenu(); },
+        },
+        {
+          label: 'Chỉ Gemini API (0 MB RAM)',
+          type: 'radio',
+          checked: userConfig.aiMode === 'gemini',
+          click: () => { userConfig.aiMode = 'gemini'; saveUserConfig(); rebuildTrayMenu(); },
+        },
+        { type: 'separator' },
+        {
+          label: '🔑 Mở file cấu hình AI / Gemini Key (config.json)',
+          click: () => {
+            if (!fs.existsSync(getConfigPath())) saveUserConfig();
+            shell.openPath(getConfigPath());
+          },
+        },
+      ],
     },
     { type: 'separator' },
     { label: '🔍 Phóng to nhân vật', click: () => sendCommand('scale-up') },
@@ -327,7 +399,7 @@ ipcMain.handle('pet:tts', async (_event, { text }) => {
 // --- Vietnamese Speech-to-Text via local Python SpeechRecognition ---
 ipcMain.handle('pet:stt', async (_event, wavArrayBuffer) => {
   return new Promise((resolve) => {
-    const child = spawn('python', [path.join(ROOT, '.tools', 'stt.py')], {
+    const child = spawn('python', [STT_SCRIPT], {
       cwd: ROOT,
       windowsHide: true,
     });
@@ -507,25 +579,42 @@ async function fetchWeatherSummary(place = '') {
   }
 }
 
+function buildSystemPrompt(who) {
+  return who === 'walle'
+    ? 'Bạn là WALL-E, trợ lý robot quản gia phụ trách máy tính local của Sếp. Trả lời tiếng Việt tự nhiên, ngắn gọn 1-2 câu, thân thiện, gọi người dùng là Sếp.'
+    : 'Bạn là EVE, trợ lý robot thông minh phụ trách giải trí và internet của Sếp. Trả lời tiếng Việt tự nhiên, ngắn gọn 1-2 câu, vui vẻ, gọi người dùng là Sếp.';
+}
+
 async function askLocalLMStudio(who, userText) {
+  const baseUrl = (userConfig.lmStudioUrl || 'http://127.0.0.1:1234').replace(/\/+$/, '');
   try {
+    let modelId = undefined;
+    try {
+      const mc = new AbortController();
+      const mt = setTimeout(() => mc.abort(), 1500);
+      const mr = await fetch(`${baseUrl}/v1/models`, { signal: mc.signal });
+      clearTimeout(mt);
+      if (mr.ok) {
+        const mj = await mr.json();
+        modelId = mj?.data?.[0]?.id;
+      }
+    } catch { /* use server default model */ }
+
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
-    const rolePrompt = who === 'walle'
-      ? 'Bạn là WALL-E, trợ lý robot quản gia phụ trách máy tính local của Sếp. Trả lời tiếng Việt ngắn gọn tối đa 2 câu, thân thiện, gọi người dùng là Sếp.'
-      : 'Bạn là EVE, trợ lý robot phụ trách giải trí và internet của Sếp. Trả lời tiếng Việt ngắn gọn tối đa 2 câu, vui vẻ, gọi người dùng là Sếp.';
-    const r = await fetch('http://127.0.0.1:1234/v1/chat/completions', {
+    const timer = setTimeout(() => controller.abort(), 6500);
+    const messages = [
+      { role: 'system', content: buildSystemPrompt(who) },
+      ...chatHistory.slice(-10),
+      { role: 'user', content: userText },
+    ];
+    const body = { messages, temperature: 0.7, max_tokens: 110 };
+    if (modelId) body.model = modelId;
+
+    const r = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: 'POST',
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        messages: [
-          { role: 'system', content: rolePrompt },
-          { role: 'user', content: userText },
-        ],
-        temperature: 0.7,
-        max_tokens: 90,
-      }),
+      body: JSON.stringify(body),
     });
     clearTimeout(timer);
     if (!r.ok) return null;
@@ -535,6 +624,73 @@ async function askLocalLMStudio(who, userText) {
   } catch {
     return null;
   }
+}
+
+async function askGeminiAPI(who, userText) {
+  loadUserConfig();
+  const apiKey = (userConfig.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return null;
+  const model = (userConfig.geminiModel || 'gemini-2.5-flash-lite').trim();
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6500);
+    const contents = [
+      ...chatHistory.slice(-10).map((m) => ({
+        role: m.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: m.content }],
+      })),
+      { role: 'user', parts: [{ text: userText }] },
+    ];
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const r = await fetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: buildSystemPrompt(who) }] },
+        contents,
+        generationConfig: { temperature: 0.7, maxOutputTokens: 120 },
+      }),
+    });
+    clearTimeout(timer);
+    if (!r.ok) return null;
+    const j = await r.json();
+    const reply = j?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
+    return reply || null;
+  } catch {
+    return null;
+  }
+}
+
+async function askDualAI(who, userText) {
+  loadUserConfig();
+  const mode = userConfig.aiMode || 'auto';
+  let reply = null;
+  let provider = '';
+
+  if (mode === 'lmstudio') {
+    reply = await askLocalLMStudio(who, userText);
+    provider = 'lmstudio';
+  } else if (mode === 'gemini') {
+    reply = await askGeminiAPI(who, userText);
+    provider = 'gemini';
+  } else {
+    // Auto: prefer lightweight local LM Studio if running, otherwise seamless fallback to Gemini API
+    reply = await askLocalLMStudio(who, userText);
+    provider = 'lmstudio';
+    if (!reply) {
+      reply = await askGeminiAPI(who, userText);
+      provider = 'gemini';
+    }
+  }
+
+  if (reply) {
+    chatHistory.push({ role: 'user', content: userText });
+    chatHistory.push({ role: 'assistant', content: reply });
+    if (chatHistory.length > 12) chatHistory.splice(0, chatHistory.length - 12);
+    return { ok: true, reply, provider };
+  }
+  return { ok: false };
 }
 
 function startHealthWatchdog() {
@@ -571,10 +727,10 @@ ipcMain.handle('pet:action', async (_event, action) => {
   if (action.type === 'open-folder') {
     const home = os.homedir();
     const map = {
-      desktop: path.join(home, 'Desktop'),
-      downloads: path.join(home, 'Downloads'),
-      documents: path.join(home, 'Documents'),
-      pictures: path.join(home, 'Pictures'),
+      desktop: app.getPath('desktop'),
+      downloads: app.getPath('downloads'),
+      documents: app.getPath('documents'),
+      pictures: app.getPath('pictures'),
       project: ROOT,
       c: 'C:\\',
       d: 'D:\\',
@@ -607,7 +763,7 @@ ipcMain.handle('pet:action', async (_event, action) => {
   if (action.type === 'save-note') {
     const note = String(action.text || '').trim();
     if (!note) return { ok: false, message: 'Ghi chú trống.' };
-    const notePath = path.join(os.homedir(), 'Desktop', 'WALL-E-Notes.txt');
+    const notePath = path.join(app.getPath('desktop'), 'WALL-E-Notes.txt');
     const stamp = new Date().toLocaleString('vi-VN');
     fs.appendFileSync(notePath, `[${stamp}] ${note}${os.EOL}`, 'utf8');
     return { ok: true, path: notePath };
@@ -615,14 +771,14 @@ ipcMain.handle('pet:action', async (_event, action) => {
 
   // WALL·E: Read or open local notes
   if (action.type === 'read-notes') {
-    const notePath = path.join(os.homedir(), 'Desktop', 'WALL-E-Notes.txt');
+    const notePath = path.join(app.getPath('desktop'), 'WALL-E-Notes.txt');
     if (!fs.existsSync(notePath)) return { ok: false, message: 'Chưa có ghi chú nào trên Desktop ạ.' };
     const lines = fs.readFileSync(notePath, 'utf8').trim().split(/\r?\n/).filter(Boolean);
     const recent = lines.slice(-3).map((l) => l.replace(/^\[[^\]]+\]\s*/, ''));
     return { ok: true, count: lines.length, recent };
   }
   if (action.type === 'open-notes') {
-    const notePath = path.join(os.homedir(), 'Desktop', 'WALL-E-Notes.txt');
+    const notePath = path.join(app.getPath('desktop'), 'WALL-E-Notes.txt');
     if (!fs.existsSync(notePath)) fs.writeFileSync(notePath, '', 'utf8');
     await shell.openPath(notePath);
     return { ok: true };
@@ -650,10 +806,9 @@ ipcMain.handle('pet:action', async (_event, action) => {
     return w || { ok: false };
   }
 
-  // Optional local LM Studio AI chat (if user has LM Studio server running on 127.0.0.1:1234)
+  // Dual AI chat: LM Studio local (lightweight 1.5B-3B) <-> Gemini API (0 MB RAM)
   if (action.type === 'llm-chat') {
-    const reply = await askLocalLMStudio(action.who || 'eve', String(action.text || ''));
-    return reply ? { ok: true, reply } : { ok: false };
+    return askDualAI(action.who || 'eve', String(action.text || ''));
   }
 
   return { ok: false, message: 'Hành động chưa hỗ trợ.' };
@@ -664,6 +819,7 @@ if (!gotLock) {
   app.quit();
 } else {
   app.whenReady().then(async () => {
+    loadUserConfig();
     session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
       callback(permission === 'media' || permission === 'audioCapture');
     });
