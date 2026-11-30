@@ -1024,7 +1024,81 @@ async function handleUserMessage(text) {
   const q = raw.toLowerCase();
   if (!q) return;
 
-  // --- LLM-First Agent: when LM Studio or Gemini is connected, handle ALL natural speech via LLM! ---
+  // --- Fast-path for unambiguous direct commands (instant & 100% accurate even with small 3B models) ---
+  if (/(đi chơi|đi dạo|vòng vòng|tự do đi)/.test(q)) {
+    startRoaming({ manual: true });
+    runDialogue([
+      { who: 'eve', clip: 'EveWave', text: 'Yay! Đi dạo một vòng thôi WALL·E ơi!' },
+      { who: 'walle', clip: 'Wave', text: 'Xuất phát ngay Sếp ơi!' },
+    ], { speak: true });
+    return;
+  }
+  if (/(về chỗ|về góc|đứng yên|dừng đi|tắt đi chơi)/.test(q)) {
+    goHome();
+    runDialogue([{ who: 'eve', clip: 'EveBlink', text: 'Dạ, tụi em về góc trên bên phải trực chiến ngay ạ!' }], { speak: true });
+    return;
+  }
+
+  // Direct Music / YouTube command (e.g. "mở nhạc đi", "nghe nhạc lofi", "mở youtube")
+  const directYt = raw.match(/^(?:eve\s+(?:ơi\s+)?)?(?:mở\s+youtube|youtube|mở\s+nhạc|nghe\s+nhạc|phát\s+nhạc|bật\s+nhạc|xem\s+video)(?:\s+(.*))?$/i);
+  if (directYt) {
+    let kw = (directYt[1] || '').replace(/^(đi|nhé|nha|giúp|cho\s+(?:anh|tôi|sếp|mình))\s*/i, '').replace(/\s+(đi|nhé|nha|với)$/i, '').trim();
+    const url = kw
+      ? 'https://www.youtube.com/results?search_query=' + encodeURIComponent(kw)
+      : 'https://www.youtube.com/results?search_query=' + encodeURIComponent('nhạc chill thư giãn');
+    await runPetAction({ type: 'open-url', url });
+    runDialogue([
+      { who: 'eve', clip: 'EveWave', text: kw ? `Dạ Sếp, EVE đang mở nhạc "${kw}" trên YouTube ngay đây!` : 'Dạ Sếp, EVE mở nhạc thư giãn trên YouTube ngay đây!' },
+    ], { speak: true });
+    return;
+  }
+
+  // Direct Windows Media / Volume controls
+  const quickMedia = [
+    [/^(?:eve\s+)?(?:tạm dừng nhạc|dừng nhạc|pause nhạc|tiếp tục nhạc|play nhạc)/i, 'play-pause', 'EVE đã bật/tạm dừng nhạc cho Sếp rồi ạ!'],
+    [/^(?:eve\s+)?(?:qua bài|bài tiếp|chuyển bài|next bài|next)$/i, 'next', 'EVE chuyển sang bài tiếp theo cho Sếp nhé!'],
+    [/^(?:eve\s+)?(?:bài trước|lùi bài|quay lại bài)/i, 'prev', 'EVE quay lại bài trước rồi ạ!'],
+    [/^(?:eve\s+)?(?:tăng âm lượng|to lên|âm lượng to|vặn to)/i, 'vol-up', 'EVE đã tăng âm lượng lên cho Sếp!'],
+    [/^(?:eve\s+)?(?:giảm âm lượng|nhỏ lại|âm lượng nhỏ|vặn nhỏ)/i, 'vol-down', 'EVE đã giảm âm lượng xuống rồi ạ!'],
+    [/^(?:eve\s+)?(?:tắt tiếng máy|tắt loa|mute máy)/i, 'mute', 'EVE đã tắt/bật tiếng hệ thống cho Sếp!'],
+  ];
+  for (const [re, key, reply] of quickMedia) {
+    if (re.test(q)) {
+      await runPetAction({ type: 'media-key', key });
+      runDialogue([{ who: 'eve', clip: 'EveWave', text: reply }], { speak: true });
+      return;
+    }
+  }
+
+  // Direct local timer / note / folder / app commands
+  const directNote = raw.match(/^(?:wall[-·\s]?e\s+(?:ơi\s+)?)?(?:ghi\s+chú|lưu\s+ghi\s+chú|note)\s*[:,-]?\s+(.+)$/i);
+  if (directNote) {
+    const content = directNote[1].trim();
+    const res = await runPetAction({ type: 'save-note', text: content });
+    runDialogue([
+      { who: 'walle', clip: 'PutDown', text: res?.ok ? `WALL·E đã lưu ghi chú "${content}" vào Desktop cho Sếp rồi ạ!` : 'Chưa lưu được ghi chú Sếp ơi.' },
+    ], { speak: true });
+    return;
+  }
+
+  const directTimer = raw.match(/^(?:wall[-·\s]?e\s+(?:ơi\s+)?)?(?:hẹn|đếm\s+ngược|nhắc(?:\s+tôi|\s+sếp)?(?:\s+sau)?|pomodoro)\s*(\d+)?\s*(phút|giây|min|sec)?\s*(.*)/i);
+  if (directTimer && (directTimer[1] || /^pomodoro/i.test(raw))) {
+    const num = Number(directTimer[1] || 25);
+    const unit = (directTimer[2] || 'phút').toLowerCase();
+    const label = (directTimer[3] || '').trim() || 'nghỉ mắt và uống nước';
+    const ms = (unit.startsWith('giây') || unit.startsWith('sec')) ? num * 1000 : num * 60 * 1000;
+    runDialogue([{ who: 'walle', clip: 'PickUp', text: `Dạ Sếp, WALL·E đã đặt hẹn ${num} ${unit} để nhắc "${label}" rồi ạ!` }], { speak: true });
+    setTimeout(() => {
+      const walle = getAgent('walle');
+      if (walle) {
+        walle.playClip('Wave', { oneshot: true });
+        walle.say(`Sếp ơi, hết ${num} ${unit} rồi! Đến giờ ${label} nha Sếp!`, 6.5, { speak: true, alert: true });
+      }
+    }, Math.min(ms, 4 * 3600 * 1000));
+    return;
+  }
+
+  // --- LLM-First Agent: handles ALL natural speech, questions, web search (RAG), and advice! ---
   const defaultWho = /(wall[-·\s]?e|máy|ram|cpu|pin|ổ đĩa|ghi chú|hẹn|mở\s+(?:notepad|máy tính|blender|downloads|desktop|explorer|terminal))/i.test(q)
     ? 'walle'
     : 'eve';

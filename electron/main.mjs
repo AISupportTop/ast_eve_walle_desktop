@@ -756,22 +756,51 @@ function buildAgentSystemPrompt(extraContext = '') {
   return lines.join('\n');
 }
 
+function stripLeakedJson(text) {
+  return String(text || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\{[^{}]*"type"\s*:\s*"[^"]+"[^{}]*\}/g, ' ')
+    .replace(/\{[\s\S]*?\}/g, ' ')
+    .replace(/^\s*"?reply"?\s*:\s*/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function parseAgentResponse(rawText, fallbackWho = 'eve') {
   const cleaned = String(rawText || '').trim();
   if (!cleaned) return null;
-  const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
-  if (jsonMatch) {
+
+  // Case 1: Full wrapper JSON {"who":"...","reply":"...","action":...}
+  const fullMatch = cleaned.match(/\{[\s\S]*"reply"\s*:[\s\S]*\}/);
+  if (fullMatch) {
     try {
-      const obj = JSON.parse(jsonMatch[0]);
+      const obj = JSON.parse(fullMatch[0]);
       if (obj && typeof obj.reply === 'string' && obj.reply.trim()) {
         const who = obj.who === 'walle' ? 'walle' : 'eve';
-        const action = obj.action && typeof obj.action === 'object' ? obj.action : null;
-        return { who, reply: obj.reply.trim(), action };
+        const action = obj.action && typeof obj.action === 'object' && obj.action.type ? obj.action : null;
+        const cleanReply = stripLeakedJson(obj.reply);
+        if (cleanReply) return { who, reply: cleanReply, action };
       }
-    } catch { /* fall through to plain text */ }
+    } catch { /* fall through */ }
   }
-  const plain = cleaned.replace(/^```[\w]*\s*|\s*```$/g, '').replace(/^\s*"?reply"?\s*:\s*/i, '').trim();
-  return plain ? { who: fallbackWho, reply: plain.slice(0, 380), action: null } : null;
+
+  // Case 2: Small 3B model wrote plain text + embedded {"type":"..."} at the end
+  let extractedAction = null;
+  const actMatch = cleaned.match(/\{[^{}]*"type"\s*:\s*"[^"]+"[^{}]*\}/);
+  if (actMatch) {
+    try {
+      const parsedAct = JSON.parse(actMatch[0]);
+      if (parsedAct && typeof parsedAct.type === 'string') extractedAction = parsedAct;
+    } catch { /* ignore malformed partial JSON */ }
+  }
+
+  const plain = stripLeakedJson(cleaned);
+  if (!plain && !extractedAction) return null;
+  return {
+    who: fallbackWho,
+    reply: (plain || 'Dạ Sếp, để em làm ngay ạ!').slice(0, 360),
+    action: extractedAction,
+  };
 }
 
 async function askLocalLMStudio(userText, extraContext = '') {
