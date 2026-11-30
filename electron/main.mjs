@@ -651,24 +651,109 @@ async function fetchWeatherSummary(place = '') {
   }
 }
 
-function buildAgentSystemPrompt() {
-  return [
-    'Bạn điều khiển 2 trợ lý robot 3D tiếng Việt trên desktop của Sếp:',
-    '- "eve": lo giải trí, internet, nhạc, YouTube, Google, thời tiết, tâm sự vui vẻ.',
-    '- "walle": lo máy tính local (kiểm tra RAM/CPU/pin/ổ đĩa, mở app/thư mục, ghi chú, hẹn giờ Pomodoro, xem giờ).',
-    'Luôn trả lời bằng 1 JSON duy nhất (không markdown, không giải thích thêm):',
-    '{"who":"eve"|"walle","reply":"câu trả lời tiếng Việt tự nhiên 1-2 câu gọi người dùng là Sếp","action":null|{...}}',
-    'Các action hợp lệ (chỉ dùng khi Sếp thực sự yêu cầu hành động, còn trò chuyện bình thường thì để action:null):',
-    '- {"type":"open-url","url":"https://..."} (VD YouTube: https://www.youtube.com/results?search_query=..., Google: https://www.google.com/search?q=...)',
+// --- Real Web Search (RAG: DuckDuckGo HTML + Vietnamese Wikipedia, zero API key) ---
+function stripHtml(html) {
+  return String(html || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function searchDuckDuckGo(query) {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const url = 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query);
+    const r = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'vi-VN,vi;q=0.9,en;q=0.8',
+      },
+    });
+    clearTimeout(timer);
+    if (!r.ok) return [];
+    const html = await r.text();
+    const snippets = [];
+    const titleRe = /class="result__a"[^>]*>([\s\S]*?)<\/a>/gi;
+    const snipRe = /class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi;
+    const titles = [];
+    let m;
+    while ((m = titleRe.exec(html)) && titles.length < 4) titles.push(stripHtml(m[1]));
+    let idx = 0;
+    while ((m = snipRe.exec(html)) && snippets.length < 4) {
+      const s = stripHtml(m[1]);
+      if (s) snippets.push(`${titles[idx] ? titles[idx] + ': ' : ''}${s}`);
+      idx++;
+    }
+    return snippets;
+  } catch {
+    return [];
+  }
+}
+
+async function searchWikipediaVi(query) {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const url = 'https://vi.wikipedia.org/w/api.php?action=query&list=search&format=json&utf8=1&srlimit=2&srsearch=' + encodeURIComponent(query);
+    const r = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!r.ok) return [];
+    const j = await r.json();
+    const list = j?.query?.search || [];
+    return list.map((item) => `Wikipedia (${item.title}): ${stripHtml(item.snippet)}`);
+  } catch {
+    return [];
+  }
+}
+
+async function liveWebSearch(query) {
+  const [ddg, wiki] = await Promise.all([searchDuckDuckGo(query), searchWikipediaVi(query)]);
+  const merged = [...ddg.slice(0, 3), ...wiki.slice(0, 2)].filter(Boolean);
+  return merged.slice(0, 4);
+}
+
+function shouldAutoWebSearch(text) {
+  const q = String(text || '').toLowerCase();
+  if (/(mở\s+youtube|nghe\s+nhạc|mở\s+facebook|mở\s+notepad|mở\s+blender|kiểm\s+tra\s+máy|ghi\s+chú|hẹn\s+\d|đi\s+chơi|về\s+chỗ|tăng\s+âm|giảm\s+âm|qua\s+bài|tạm\s+dừng)/.test(q)) {
+    return false;
+  }
+  return /(tìm\s+hiểu|tra\s+cứu|tìm\s+thông\s+tin|tìm\s+giúp|search|là\s+gì|là\s+ai|ở\s+đâu|bao\s+nhiêu|giá\s+|tin\s+tức|mới\s+nhất|hiện\s+nay|cách\s+làm|hướng\s+dẫn|so\s+sánh|tại\s+sao|vì\s+sao|khi\s+nào|thế\s+nào|giải\s+thích|review|đánh\s+giá)/.test(q);
+}
+
+function buildAgentSystemPrompt(extraContext = '') {
+  const nowStr = new Date().toLocaleString('vi-VN');
+  const lines = [
+    `Thời gian hiện tại: ${nowStr}.`,
+    'Bạn là bộ não điều khiển 2 trợ lý robot thông minh trên desktop của Sếp:',
+    '- "eve": thông minh, lanh lợi; phụ trách giải trí, internet, tra cứu thông tin, kiến thức, tư vấn, tâm sự.',
+    '- "walle": tận tâm, thực tế; phụ trách máy tính local (RAM/CPU/pin/ổ đĩa, mở app/thư mục, ghi chú, hẹn giờ).',
+    'QUY TẮC TRẢ LỜI BẮT BUỘC:',
+    '1. Suy luận trực tiếp, thông minh, đi thẳng vào câu trả lời hữu ích (2-3 câu ngắn gọn, rõ ràng, tự nhiên).',
+    '2. TUYỆT ĐỐI KHÔNG lặp lại hay diễn giải lại câu hỏi của Sếp; không mở đầu kiểu máy móc ("Dạ Sếp hỏi về...", "Tôi hiểu Sếp muốn...").',
+    '3. Nếu có [Dữ liệu tìm kiếm web] bên dưới, hãy tổng hợp thông tin chính xác từ đó để trả lời, KHÔNG bịa số liệu.',
+    '4. Luôn trả về đúng 1 JSON duy nhất (không markdown):',
+    '{"who":"eve"|"walle","reply":"câu trả lời tiếng Việt thông minh, tự nhiên, gọi người dùng là Sếp","action":null|{...}}',
+    'Action chỉ dùng khi Sếp thực sự cần thao tác trên máy/trình duyệt (hỏi đáp kiến thức thì để action:null):',
+    '- {"type":"open-url","url":"https://..."} (chỉ khi Sếp muốn MỞ YouTube/nhạc/trang web cụ thể)',
     '- {"type":"media-key","key":"play-pause"|"next"|"prev"|"vol-up"|"vol-down"|"mute"}',
-    '- {"type":"weather","place":"tên thành phố hoặc chuỗi rỗng"}',
-    '- {"type":"sys-info"} (kiểm tra RAM/CPU/pin/ổ đĩa/máy chậm)',
+    '- {"type":"weather","place":"tên thành phố hoặc rỗng"}',
+    '- {"type":"sys-info"} (khi Sếp hỏi máy chậm, RAM, CPU, pin, ổ đĩa)',
     '- {"type":"open-folder","target":"desktop"|"downloads"|"documents"|"pictures"|"project"|"c"|"d"}',
     '- {"type":"open-app","app":"notepad"|"calc"|"paint"|"explorer"|"powershell"|"taskmgr"|"snipping"|"settings"|"blender"}',
-    '- {"type":"save-note","text":"nội dung ghi chú"} | {"type":"read-notes"} | {"type":"open-notes"}',
+    '- {"type":"save-note","text":"nội dung"} | {"type":"read-notes"} | {"type":"open-notes"}',
     '- {"type":"timer","minutes":25,"label":"nội dung nhắc"}',
-    '- {"type":"roam"} (cho pet đi chơi) | {"type":"home"} (về góc nghỉ)',
-  ].join('\n');
+    '- {"type":"roam"} | {"type":"home"}',
+  ];
+  if (extraContext) {
+    lines.push('', '[Dữ liệu tìm kiếm web mới nhất]', extraContext);
+  }
+  return lines.join('\n');
 }
 
 function parseAgentResponse(rawText, fallbackWho = 'eve') {
@@ -685,12 +770,11 @@ function parseAgentResponse(rawText, fallbackWho = 'eve') {
       }
     } catch { /* fall through to plain text */ }
   }
-  // If a small local model answers in plain text instead of JSON, still use it naturally!
-  const plain = cleaned.replace(/^```[\w]*\s*|\s*```$/g, '').trim();
-  return plain ? { who: fallbackWho, reply: plain.slice(0, 240), action: null } : null;
+  const plain = cleaned.replace(/^```[\w]*\s*|\s*```$/g, '').replace(/^\s*"?reply"?\s*:\s*/i, '').trim();
+  return plain ? { who: fallbackWho, reply: plain.slice(0, 380), action: null } : null;
 }
 
-async function askLocalLMStudio(userText) {
+async function askLocalLMStudio(userText, extraContext = '') {
   const baseUrl = (userConfig.lmStudioUrl || 'http://127.0.0.1:1234').replace(/\/+$/, '');
   try {
     let modelId = undefined;
@@ -703,16 +787,22 @@ async function askLocalLMStudio(userText) {
         const mj = await mr.json();
         modelId = mj?.data?.[0]?.id;
       }
-    } catch { /* server not running */ return null; }
+    } catch { return null; }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 9000);
+    const timer = setTimeout(() => controller.abort(), 20000);
     const messages = [
-      { role: 'system', content: buildAgentSystemPrompt() },
+      { role: 'system', content: buildAgentSystemPrompt(extraContext) },
       ...chatHistory.slice(-10),
       { role: 'user', content: userText },
     ];
-    const body = { messages, temperature: 0.65, max_tokens: 180 };
+    const body = {
+      messages,
+      temperature: 0.55,
+      top_p: 0.9,
+      repeat_penalty: 1.15,
+      max_tokens: 320,
+    };
     if (modelId) body.model = modelId;
 
     const r = await fetch(`${baseUrl}/v1/chat/completions`, {
@@ -730,14 +820,14 @@ async function askLocalLMStudio(userText) {
   }
 }
 
-async function askGeminiAPI(userText) {
+async function askGeminiAPI(userText, extraContext = '') {
   loadUserConfig();
   const apiKey = (userConfig.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) return null;
   const model = (userConfig.geminiModel || 'gemini-2.5-flash-lite').trim();
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    const timer = setTimeout(() => controller.abort(), 14000);
     const contents = [
       ...chatHistory.slice(-10).map((m) => ({
         role: m.role === 'assistant' ? 'model' : 'user',
@@ -751,11 +841,11 @@ async function askGeminiAPI(userText) {
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        system_instruction: { parts: [{ text: buildAgentSystemPrompt() }] },
+        system_instruction: { parts: [{ text: buildAgentSystemPrompt(extraContext) }] },
         contents,
         generationConfig: {
-          temperature: 0.65,
-          maxOutputTokens: 180,
+          temperature: 0.55,
+          maxOutputTokens: 320,
           responseMimeType: 'application/json',
         },
       }),
@@ -772,20 +862,32 @@ async function askGeminiAPI(userText) {
 async function askDualAI(who, userText) {
   loadUserConfig();
   const mode = userConfig.aiMode || 'auto';
+
+  // Automatic Live Web Search (RAG) when user asks for facts, news, how-to, prices, comparisons...
+  let extraContext = '';
+  let usedSearch = false;
+  if (shouldAutoWebSearch(userText)) {
+    const hits = await liveWebSearch(userText);
+    if (hits.length) {
+      extraContext = hits.map((h, i) => `${i + 1}. ${h}`).join('\n');
+      usedSearch = true;
+    }
+  }
+
   let raw = null;
   let provider = '';
 
   if (mode === 'lmstudio') {
-    raw = await askLocalLMStudio(userText);
+    raw = await askLocalLMStudio(userText, extraContext);
     provider = 'lmstudio';
   } else if (mode === 'gemini') {
-    raw = await askGeminiAPI(userText);
+    raw = await askGeminiAPI(userText, extraContext);
     provider = 'gemini';
   } else {
-    raw = await askLocalLMStudio(userText);
+    raw = await askLocalLMStudio(userText, extraContext);
     provider = 'lmstudio';
     if (!raw) {
-      raw = await askGeminiAPI(userText);
+      raw = await askGeminiAPI(userText, extraContext);
       provider = 'gemini';
     }
   }
@@ -795,7 +897,7 @@ async function askDualAI(who, userText) {
     chatHistory.push({ role: 'user', content: userText });
     chatHistory.push({ role: 'assistant', content: parsed.reply });
     if (chatHistory.length > 12) chatHistory.splice(0, chatHistory.length - 12);
-    return { ok: true, ...parsed, provider };
+    return { ok: true, ...parsed, provider, usedSearch };
   }
   return { ok: false };
 }

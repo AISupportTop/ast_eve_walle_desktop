@@ -43,8 +43,8 @@
   .bubble {
     position: fixed;
     transform: translate(-50%, -100%);
-    max-width: 260px;
-    padding: 6px 12px;
+    max-width: 340px;
+    padding: 8px 14px;
     border-radius: 14px;
     background: rgba(10, 18, 30, 0.9);
     border: 1px solid rgba(110, 231, 255, 0.65);
@@ -283,7 +283,20 @@ function speakText(who, rawText) {
   if (!soundEnabled) return;
   const clean = rawText.replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, '').replace(/\s+/g, ' ').trim();
   if (!clean) return;
-  speechQueue.push({ who, clean });
+  // Split long answers into <=165 char sentence chunks so TTS never truncates smart replies
+  const sentences = clean.match(/[^.!?]+[.!?]?/g) || [clean];
+  let buf = '';
+  for (const s of sentences) {
+    const piece = s.trim();
+    if (!piece) continue;
+    if ((buf + ' ' + piece).trim().length <= 165) {
+      buf = (buf + ' ' + piece).trim();
+    } else {
+      if (buf) speechQueue.push({ who, clean: buf });
+      buf = piece.slice(0, 165);
+    }
+  }
+  if (buf) speechQueue.push({ who, clean: buf });
   pumpSpeechQueue();
 }
 
@@ -484,10 +497,11 @@ function runDialogue(lines, { speak = true } = {}) {
       const a = getAgent(line.who);
       if (!a || !a.loaded) return;
       if (line.clip && a.actions[line.clip]) a.playClip(line.clip, { oneshot: true });
-      a.say(line.text, 3.6, { speak });
+      const readSec = Math.max(4.0, Math.min(11, line.text.length * 0.068));
+      a.say(line.text, readSec, { speak });
       if (roamingMode) {
         a.state = 'idle';
-        a.timer = 3.5;
+        a.timer = readSec;
       }
     }, delay);
     activeDialogueTimers.push(id);
@@ -1014,9 +1028,13 @@ async function handleUserMessage(text) {
   const defaultWho = /(wall[-·\s]?e|máy|ram|cpu|pin|ổ đĩa|ghi chú|hẹn|mở\s+(?:notepad|máy tính|blender|downloads|desktop|explorer|terminal))/i.test(q)
     ? 'walle'
     : 'eve';
+  statusEl.textContent = '🔍 Đang tra cứu & suy nghĩ…';
+  statusEl.classList.remove('hide');
   const aiRes = await runPetAction({ type: 'llm-chat', who: defaultWho, text: raw });
+  statusEl.classList.add('hide');
   if (aiRes?.ok && aiRes.reply) {
     refreshAIStatus();
+    if (aiRes.usedSearch) showStatusToast('🌐 EVE đã tổng hợp thông tin từ web!', 2200);
     await executeAgentAction(aiRes.who || defaultWho, aiRes.reply, aiRes.action);
     return;
   }
