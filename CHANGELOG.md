@@ -2,6 +2,15 @@
 
 Mọi thay đổi quan trọng của **WALL·E & EVE Desktop Pet** được ghi lại tại đây để thuận tiện theo dõi và nâng cấp các phiên bản tiếp theo.
 
+## [v0.2.1] — 2026-12-01
+
+### Nâng cấp trí tuệ, giọng nói & nhận diện
+- **Tự phát nhạc YouTube ngay lập tức (`play-youtube`):** khi ra lệnh mở nhạc (`mở nhạc vui vui`, `nghe nhạc lofi`…), EVE tự trích `videoId` đầu tiên và mở thẳng `youtube.com/watch?v=...` để nhạc phát ngay thay vì dừng ở trang kết quả tìm kiếm.
+- **Tìm kiếm Web thực tế (RAG — DuckDuckGo + Wikipedia tiếng Việt):** tự động tra cứu thông tin mới nhất trên web và đưa cho LLM tổng hợp trả lời trực tiếp vào trọng tâm, kèm trạng thái `🔍 Đang tra cứu & suy nghĩ…`.
+- **LLM-First & chống rò rỉ JSON:** tăng `max_tokens: 320`, `timeout: 20s`, bật `repeat_penalty: 1.15`, thêm luật cấm lặp lại câu hỏi, tự lọc sạch mọi JSON rò rỉ từ model nhỏ (3B) và xử lý nhanh (fast-path) các lệnh trực tiếp.
+- **Nâng cấp thu âm micro & TTS:** bật `noiseSuppression` / `echoCancellation` / `autoGainControl`, hạ tần 16kHz bằng lọc trung bình + chuẩn hóa âm lượng, tự đo nền ồn phòng, hỗ trợ nhận diện âm thanh trực tiếp bằng **Gemini đa phương thức**, và tách câu dài khi đọc TTS để không bị cắt ngang.
+- **Bộ icon ứng dụng EVE + WALL·E + AI:** tạo `assets/icon.png` (256×256) và `assets/icon.ico` (16–256px) bằng `.tools/make-icon.py`, đồng bộ cho shortcut Desktop, System Tray, cửa sổ Electron, bộ cài Win 10/11 64-bit và `README.md`.
+
 ## [v0.2.0] — 2026-12-01
 
 ### Tính năng mới
