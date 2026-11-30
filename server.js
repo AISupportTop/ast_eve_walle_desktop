@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8765);
-const PUBLIC_FILES = new Set(['viewer.html', 'skins.json', 'expressions.json']);
+const PUBLIC_FILES = new Set(['viewer.html', 'pet.html', 'skins.json', 'expressions.json']);
 const PUBLIC_DIRS = new Set(['models', 'vendor', 'video']);
 const MIME = {
   '.html': 'text/html; charset=utf-8',

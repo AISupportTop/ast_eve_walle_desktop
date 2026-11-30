@@ -1,0 +1,703 @@
+import electron from 'electron';
+const { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, screen, session, shell, Tray } = electron;
+import { execFile, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createViewerServer } from '../server.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+
+let server = null;
+let serverUrl = '';
+let win = null;
+let tray = null;
+let alwaysOnTop = true;
+let roamingOn = false;
+let soundOn = true;
+let healthMonitorOn = true;
+let spanAllDisplays = true;
+let keepVisibleTimer = null;
+let healthTimer = null;
+const alertCooldowns = new Map();
+let highCpuStreak = 0;
+
+const STARTUP_LNK = path.join(
+  process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'),
+  'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup',
+  'WALL-E & EVE Desktop Pet.lnk'
+);
+
+function isAutoStartEnabled() {
+  return fs.existsSync(STARTUP_LNK);
+}
+
+function setAutoStart(enable) {
+  return new Promise((resolve) => {
+    const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, '.tools', 'install-pet-startup.ps1')];
+    if (!enable) args.push('-RemoveStartup');
+    execFile('powershell.exe', args, { timeout: 8000 }, () => resolve(isAutoStartEnabled()));
+  });
+}
+
+function getOverlayBounds() {
+  if (!spanAllDisplays) {
+    const wa = screen.getPrimaryDisplay().workArea;
+    // Shrink by 1px so Windows 10 DWM never treats the transparent overlay as fullscreen exclusive.
+    return { x: wa.x, y: wa.y, width: wa.width, height: Math.max(100, wa.height - 1) };
+  }
+  const displays = screen.getAllDisplays();
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const d of displays) {
+    minX = Math.min(minX, d.workArea.x);
+    minY = Math.min(minY, d.workArea.y);
+    maxX = Math.max(maxX, d.workArea.x + d.workArea.width);
+    maxY = Math.max(maxY, d.workArea.y + d.workArea.height);
+  }
+  return { x: minX, y: minY, width: maxX - minX, height: Math.max(100, maxY - minY - 1) };
+}
+
+function sendLayoutMetrics() {
+  if (!win || win.isDestroyed()) return;
+  const overlay = getOverlayBounds();
+  const primary = screen.getPrimaryDisplay().workArea;
+  const primaryCenterFrac = (primary.x + primary.width * 0.5 - overlay.x) / Math.max(1, overlay.width);
+  const primaryRightFrac = (primary.x + primary.width - overlay.x) / Math.max(1, overlay.width);
+  win.webContents.send('pet:command', { type: 'layout', primaryCenterFrac, primaryRightFrac });
+}
+
+function ensureOverlayVisible() {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  if (!win.isVisible()) win.showInactive();
+  if (alwaysOnTop) {
+    win.setAlwaysOnTop(true, 'screen-saver');
+    win.moveTop();
+  }
+}
+
+function createTrayIcon() {
+  // 16x16 native bitmap (BGRA on Windows) — dark badge with WALL·E amber + EVE cyan.
+  const w = 16;
+  const h = 16;
+  const buf = Buffer.alloc(w * h * 4);
+  const isWin = process.platform === 'win32';
+  const setPx = (x, y, r, g, b, a = 255) => {
+    const i = (y * w + x) * 4;
+    if (isWin) {
+      buf[i] = b; buf[i + 1] = g; buf[i + 2] = r; buf[i + 3] = a;
+    } else {
+      buf[i] = r; buf[i + 1] = g; buf[i + 2] = b; buf[i + 3] = a;
+    }
+  };
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dxC = x - 7.5, dyC = y - 7.5;
+      if (dxC * dxC + dyC * dyC <= 58) setPx(x, y, 12, 22, 36, 255);
+      // WALL·E amber dot (left)
+      const dxW = x - 5, dyW = y - 9;
+      if (dxW * dxW + dyW * dyW <= 11) setPx(x, y, 245, 166, 35, 255);
+      // EVE white/cyan oval (right)
+      const dxE = (x - 11) / 3.2, dyE = (y - 7.5) / 4.2;
+      if (dxE * dxE + dyE * dyE <= 1) setPx(x, y, 232, 249, 255, 255);
+      // EVE cyan eyes
+      if (y === 7 && (x === 10 || x === 12)) setPx(x, y, 71, 230, 255, 255);
+    }
+  }
+  return nativeImage.createFromBitmap(buf, { width: w, height: h });
+}
+
+function sendCommand(cmd) {
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('pet:command', cmd);
+  }
+}
+
+function rebuildTrayMenu() {
+  if (!tray) return;
+  const menu = Menu.buildFromTemplate([
+    { label: 'WALL·E & EVE — Desktop Pet', enabled: false },
+    { type: 'separator' },
+    { label: '🎤 Ra lệnh bằng giọng nói (Ctrl+Shift+Space)', click: () => { ensureOverlayVisible(); win?.focus(); sendCommand('start-voice'); } },
+    { label: '💬 Trò chuyện với WALL·E & EVE', click: () => { ensureOverlayVisible(); win?.focus(); sendCommand('open-chat'); } },
+    {
+      label: roamingOn ? '🏠 Gọi pet về góc nghỉ' : '🚶 Cho pet đi chơi vòng vòng',
+      click: () => {
+        roamingOn = !roamingOn;
+        sendCommand(roamingOn ? 'start-roam' : 'go-home');
+        rebuildTrayMenu();
+      },
+    },
+    { label: '🤝 Gọi 2 pet nói chuyện với nhau', click: () => sendCommand('gather') },
+    { label: '👋 Vẫy tay cả hai', click: () => sendCommand('wave-all') },
+    {
+      label: soundOn ? '🔊 Giọng nói: Bật' : '🔇 Giọng nói: Tắt',
+      click: () => {
+        soundOn = !soundOn;
+        sendCommand('toggle-sound');
+        rebuildTrayMenu();
+      },
+    },
+    {
+      label: '🛡️ WALL·E giám sát & cảnh báo máy',
+      type: 'checkbox',
+      checked: healthMonitorOn,
+      click: () => {
+        healthMonitorOn = !healthMonitorOn;
+        rebuildTrayMenu();
+      },
+    },
+    {
+      label: '🩺 WALL·E kiểm tra máy ngay',
+      click: () => sendCommand('check-health'),
+    },
+    { type: 'separator' },
+    { label: '🔍 Phóng to nhân vật', click: () => sendCommand('scale-up') },
+    { label: '🔎 Thu nhỏ nhân vật', click: () => sendCommand('scale-down') },
+    {
+      label: '🖥️ Đi trên tất cả màn hình',
+      type: 'checkbox',
+      checked: spanAllDisplays,
+      click: () => {
+        spanAllDisplays = !spanAllDisplays;
+        if (win && !win.isDestroyed()) {
+          win.setBounds(getOverlayBounds());
+          ensureOverlayVisible();
+          sendLayoutMetrics();
+        }
+        rebuildTrayMenu();
+      },
+    },
+    {
+      label: '📌 Luôn nổi trên cùng',
+      type: 'checkbox',
+      checked: alwaysOnTop,
+      click: () => {
+        alwaysOnTop = !alwaysOnTop;
+        if (win && !win.isDestroyed()) {
+          win.setAlwaysOnTop(alwaysOnTop, alwaysOnTop ? 'screen-saver' : 'normal');
+        }
+        rebuildTrayMenu();
+      },
+    },
+    {
+      label: '🚀 Tự khởi động cùng Windows',
+      type: 'checkbox',
+      checked: isAutoStartEnabled(),
+      click: async () => {
+        await setAutoStart(!isAutoStartEnabled());
+        rebuildTrayMenu();
+      },
+    },
+    { type: 'separator' },
+    {
+      label: '🌐 Mở trình xem 3D đầy đủ (viewer.html)',
+      click: () => shell.openExternal(`${serverUrl}/viewer.html`),
+    },
+    { label: '✖ Thoát', click: () => app.quit() },
+  ]);
+  tray.setContextMenu(menu);
+}
+
+async function startEmbeddedServer() {
+  server = createViewerServer(ROOT);
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const port = server.address().port;
+  serverUrl = `http://127.0.0.1:${port}`;
+  console.log(`WALL·E & EVE Desktop Pet server: ${serverUrl}/pet.html`);
+}
+
+function createOverlayWindow() {
+  const { x, y, width, height } = getOverlayBounds();
+
+  win = new BrowserWindow({
+    x,
+    y,
+    width,
+    height,
+    show: true,
+    transparent: true,
+    frame: false,
+    hasShadow: false,
+    thickFrame: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
+  });
+
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setOpacity(1);
+
+  win.once('ready-to-show', () => {
+    ensureOverlayVisible();
+  });
+
+  win.webContents.once('did-finish-load', () => {
+    ensureOverlayVisible();
+    sendLayoutMetrics();
+    // Enable click-through only after the first frame is painted (avoids Windows 10 alpha=0 layered bug).
+    setTimeout(() => {
+      if (win && !win.isDestroyed()) {
+        win.setIgnoreMouseEvents(true, { forward: true });
+      }
+    }, 600);
+  });
+
+  win.on('minimize', () => {
+    setTimeout(ensureOverlayVisible, 120);
+  });
+
+  win.webContents.on('did-fail-load', (_e, code, desc, url) => {
+    console.error(`[pet did-fail-load] ${code} ${desc} ${url}`);
+  });
+  win.webContents.on('render-process-gone', (_e, details) => {
+    console.error('[pet render-process-gone]', details);
+  });
+
+  win.loadURL(`${serverUrl}/pet.html`);
+
+  const syncBounds = () => {
+    if (!win || win.isDestroyed()) return;
+    win.setBounds(getOverlayBounds());
+    ensureOverlayVisible();
+  };
+  screen.on('display-metrics-changed', syncBounds);
+  screen.on('display-added', syncBounds);
+  screen.on('display-removed', syncBounds);
+
+  // Keep pets visible on desktop even after Windows Show Desktop (Win+D).
+  keepVisibleTimer = setInterval(() => {
+    if (alwaysOnTop) ensureOverlayVisible();
+  }, 1500);
+
+  win.on('closed', () => {
+    if (keepVisibleTimer) clearInterval(keepVisibleTimer);
+    keepVisibleTimer = null;
+    win = null;
+  });
+}
+
+ipcMain.on('pet:ignore-mouse', (_event, ignore) => {
+  if (win && !win.isDestroyed()) {
+    win.setIgnoreMouseEvents(Boolean(ignore), { forward: true });
+  }
+});
+
+// --- Natural Vietnamese TTS (Google TTS MP3 with in-memory LRU cache) ---
+const ttsCache = new Map();
+async function fetchVietnameseTTS(text) {
+  const clean = String(text || '').replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, '').replace(/\s+/g, ' ').trim();
+  if (!clean) return null;
+  const clipped = clean.slice(0, 180);
+  if (ttsCache.has(clipped)) return ttsCache.get(clipped);
+  const url = 'https://translate.google.com/translate_tts?ie=UTF-8&tl=vi&client=tw-ob&q=' + encodeURIComponent(clipped);
+  const resp = await fetch(url, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+  });
+  if (!resp.ok) throw new Error('TTS HTTP ' + resp.status);
+  const buf = Buffer.from(await resp.arrayBuffer());
+  const dataUrl = 'data:audio/mpeg;base64,' + buf.toString('base64');
+  if (ttsCache.size > 60) ttsCache.delete(ttsCache.keys().next().value);
+  ttsCache.set(clipped, dataUrl);
+  return dataUrl;
+}
+
+ipcMain.handle('pet:tts', async (_event, { text }) => {
+  try {
+    return await fetchVietnameseTTS(text);
+  } catch {
+    return null;
+  }
+});
+
+// --- Vietnamese Speech-to-Text via local Python SpeechRecognition ---
+ipcMain.handle('pet:stt', async (_event, wavArrayBuffer) => {
+  return new Promise((resolve) => {
+    const child = spawn('python', [path.join(ROOT, '.tools', 'stt.py')], {
+      cwd: ROOT,
+      windowsHide: true,
+    });
+    const out = [];
+    const err = [];
+    child.stdout.on('data', (c) => out.push(c));
+    child.stderr.on('data', (c) => err.push(c));
+    child.on('error', (e) => resolve({ ok: false, error: e.message }));
+    child.on('close', () => {
+      try {
+        const parsed = JSON.parse(Buffer.concat(out).toString('utf8').trim());
+        resolve(parsed);
+      } catch {
+        resolve({ ok: false, error: Buffer.concat(err).toString('utf8').trim() || 'STT failed' });
+      }
+    });
+    child.stdin.end(Buffer.from(wavArrayBuffer));
+  });
+});
+
+// --- EVE (Internet/Entertainment) & WALL·E (Local PC) Action Runner ---
+const LOCAL_APPS = {
+  notepad: { cmd: 'notepad.exe', args: [] },
+  calc: { cmd: 'calc.exe', args: [] },
+  paint: { cmd: 'mspaint.exe', args: [] },
+  explorer: { cmd: 'explorer.exe', args: [] },
+  powershell: { cmd: 'powershell.exe', args: ['-NoExit'] },
+  taskmgr: { cmd: 'taskmgr.exe', args: [] },
+  snipping: { cmd: 'SnippingTool.exe', args: [] },
+  blender: { cmd: 'C:\\Program Files\\Blender Foundation\\Blender 5.3\\blender.exe', args: [] },
+  settings: { uri: 'ms-settings:' },
+};
+
+function runPowerShell(script, timeout = 4500) {
+  return new Promise((resolve) => {
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script],
+      { timeout, windowsHide: true },
+      (err, stdout) => {
+        if (err || !stdout) return resolve('');
+        resolve(stdout.trim());
+      }
+    );
+  });
+}
+
+async function getLaptopHealth() {
+  const totalBytes = os.totalmem();
+  const freeBytes = os.freemem();
+  const totalGB = +(totalBytes / 1073741824).toFixed(1);
+  const freeGB = +(freeBytes / 1073741824).toFixed(1);
+  const ramPct = Math.round(((totalBytes - freeBytes) / totalBytes) * 100);
+  const cpus = os.cpus().length;
+  const uptimeHrs = +(os.uptime() / 3600).toFixed(1);
+
+  const psScript = `
+$ErrorActionPreference = 'SilentlyContinue'
+$topMem = Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 3 | ForEach-Object { @{ name = $_.ProcessName; mb = [math]::Round($_.WorkingSet64 / 1MB) } }
+$cpuLoad = (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average
+$bat = Get-CimInstance Win32_Battery | Select-Object -First 1
+$disks = Get-PSDrive C,D | ForEach-Object { @{ name = $_.Name; freeGB = [math]::Round($_.Free / 1GB, 1); totalGB = [math]::Round(($_.Used + $_.Free) / 1GB, 1) } }
+[PSCustomObject]@{
+  cpuPct = if ($null -ne $cpuLoad) { [int][math]::Round($cpuLoad) } else { -1 }
+  topMem = @($topMem)
+  battery = if ($bat) { @{ pct = [int]$bat.EstimatedChargeRemaining; status = [int]$bat.BatteryStatus } } else { $null }
+  disks = @($disks)
+} | ConvertTo-Json -Compress -Depth 4
+`;
+  let extra = { cpuPct: -1, topMem: [], battery: null, disks: [] };
+  const raw = await runPowerShell(psScript, 6000);
+  if (raw) {
+    try { extra = JSON.parse(raw); } catch { /* ignore */ }
+  }
+
+  const disksArr = Array.isArray(extra.disks) ? extra.disks : (extra.disks ? [extra.disks] : []);
+  const topMemArr = Array.isArray(extra.topMem) ? extra.topMem : (extra.topMem ? [extra.topMem] : []);
+  const bat = extra.battery;
+  // Win32_Battery.BatteryStatus: 1 = discharging (on battery), 2 = AC/charging
+  const onBattery = bat ? bat.status === 1 : false;
+
+  const warnings = [];
+  if (ramPct >= 85) {
+    const topStr = topMemArr.slice(0, 2).map((p) => `${p.name} (${p.mb} MB)`).join(', ');
+    warnings.push({
+      key: 'ram',
+      text: `Cảnh báo Sếp! RAM đang cao ${ramPct}%${topStr ? `, nặng nhất là ${topStr}` : ''}. Sếp nên đóng bớt tab hoặc mở Task Manager ạ!`,
+    });
+  }
+  if (extra.cpuPct >= 85) {
+    highCpuStreak++;
+    if (highCpuStreak >= 2) {
+      warnings.push({
+        key: 'cpu',
+        text: `Cảnh báo Sếp! CPU đang chạy căng ${extra.cpuPct}% liên tục. Sếp kiểm tra xem có ứng dụng nào đang treo không nhé!`,
+      });
+    }
+  } else {
+    highCpuStreak = 0;
+  }
+  if (bat && onBattery && bat.pct <= 20) {
+    warnings.push({
+      key: 'bat-low',
+      text: `Sếp ơi, pin laptop chỉ còn ${bat.pct}% và chưa cắm sạc! Sếp cắm sạc kẻo sập nguồn nhé!`,
+    });
+  } else if (bat && !onBattery && bat.pct >= 100) {
+    warnings.push({
+      key: 'bat-full',
+      text: 'Sếp ơi, pin laptop đã đầy 100% rồi, rảnh Sếp rút sạc cho bền pin nhé!',
+    });
+  }
+  for (const d of disksArr) {
+    if (d.freeGB < 15) {
+      warnings.push({
+        key: `disk-${d.name}`,
+        text: `Cảnh báo Sếp! Ổ đĩa ${d.name} chỉ còn trống ${d.freeGB} GB. Sếp nên dọn bớt thư mục Downloads hoặc Thùng rác nhé!`,
+      });
+    }
+  }
+  if (uptimeHrs >= 36) {
+    warnings.push({
+      key: 'uptime',
+      text: `Máy đã chạy liên tục ${uptimeHrs} giờ rồi Sếp ạ. Khi nào xong việc Sếp khởi động lại nhẹ cho máy mượt nhé!`,
+    });
+  }
+
+  const diskText = disksArr.map((d) => `ổ ${d.name} trống ${d.freeGB} GB`).join(', ');
+  const top1 = topMemArr[0] ? `, ngốn RAM nhất là ${topMemArr[0].name} (${topMemArr[0].mb} MB)` : '';
+  const batText = bat ? `, pin ${bat.pct}%${onBattery ? ' (đang dùng pin)' : ' (đang cắm sạc)'}` : '';
+  const cpuText = extra.cpuPct >= 0 ? `, CPU ${extra.cpuPct}%` : '';
+  const advice = warnings.length
+    ? warnings[0].text
+    : 'Máy đang hoạt động rất khỏe và mát, Sếp cứ yên tâm làm việc nhé!';
+
+  return {
+    ok: true,
+    ramPct,
+    cpuPct: extra.cpuPct,
+    battery: bat,
+    disks: disksArr,
+    uptimeHrs,
+    warnings,
+    summary: `RAM ${ramPct}% (trống ${freeGB}/${totalGB} GB)${cpuText}${batText}${diskText ? ', ' + diskText : ''}${top1}. ${advice}`,
+  };
+}
+
+function sendMediaKey(vkHex, repeat = 1) {
+  const script = `
+Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);' -Name KeyUtil -Namespace Win32
+for ($i = 0; $i -lt ${repeat}; $i++) {
+  [Win32.KeyUtil]::keybd_event(${vkHex}, 0, 0, [UIntPtr]::Zero)
+  [Win32.KeyUtil]::keybd_event(${vkHex}, 0, 2, [UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 35
+}
+`;
+  return runPowerShell(script, 3000);
+}
+
+async function fetchWeatherSummary(place = '') {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3200);
+    const url = `https://wttr.in/${encodeURIComponent(place)}?format=j1&lang=vi`;
+    const r = await fetch(url, { signal: controller.signal, headers: { 'User-Agent': 'curl/8.0' } });
+    clearTimeout(timer);
+    if (!r.ok) return null;
+    const j = await r.json();
+    const cur = j?.current_condition?.[0];
+    const area = j?.nearest_area?.[0]?.areaName?.[0]?.value || place || 'khu vực của Sếp';
+    if (!cur) return null;
+    const temp = cur.temp_C;
+    const desc = cur.lang_vi?.[0]?.value || cur.weatherDesc?.[0]?.value || '';
+    const hum = cur.humidity;
+    return { ok: true, area, temp, desc, hum, text: `Ngoài trời ở ${area} hiện khoảng ${temp} độ${desc ? ', ' + desc.toLowerCase() : ''}${hum ? ', độ ẩm ' + hum + '%' : ''}.` };
+  } catch {
+    return null;
+  }
+}
+
+async function askLocalLMStudio(who, userText) {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const rolePrompt = who === 'walle'
+      ? 'Bạn là WALL-E, trợ lý robot quản gia phụ trách máy tính local của Sếp. Trả lời tiếng Việt ngắn gọn tối đa 2 câu, thân thiện, gọi người dùng là Sếp.'
+      : 'Bạn là EVE, trợ lý robot phụ trách giải trí và internet của Sếp. Trả lời tiếng Việt ngắn gọn tối đa 2 câu, vui vẻ, gọi người dùng là Sếp.';
+    const r = await fetch('http://127.0.0.1:1234/v1/chat/completions', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messages: [
+          { role: 'system', content: rolePrompt },
+          { role: 'user', content: userText },
+        ],
+        temperature: 0.7,
+        max_tokens: 90,
+      }),
+    });
+    clearTimeout(timer);
+    if (!r.ok) return null;
+    const j = await r.json();
+    const reply = j?.choices?.[0]?.message?.content?.trim();
+    return reply || null;
+  } catch {
+    return null;
+  }
+}
+
+function startHealthWatchdog() {
+  if (healthTimer) clearInterval(healthTimer);
+  healthTimer = setInterval(async () => {
+    if (!healthMonitorOn || !win || win.isDestroyed()) return;
+    try {
+      const h = await getLaptopHealth();
+      const now = Date.now();
+      for (const w of h.warnings) {
+        const last = alertCooldowns.get(w.key) || 0;
+        if (now - last > 15 * 60 * 1000) {
+          alertCooldowns.set(w.key, now);
+          sendCommand({ type: 'health-alert', key: w.key, text: w.text });
+          break; // one alert per cycle so WALL·E speaks clearly
+        }
+      }
+    } catch { /* ignore */ }
+  }, 90 * 1000);
+}
+
+ipcMain.handle('pet:action', async (_event, action) => {
+  if (!action || typeof action !== 'object') return { ok: false, message: 'Lệnh không hợp lệ.' };
+
+  // EVE: Internet & Entertainment
+  if (action.type === 'open-url') {
+    const raw = String(action.url || '');
+    if (!/^https?:\/\//i.test(raw)) return { ok: false, message: 'URL không hợp lệ.' };
+    await shell.openExternal(raw);
+    return { ok: true };
+  }
+
+  // WALL·E: Local folders
+  if (action.type === 'open-folder') {
+    const home = os.homedir();
+    const map = {
+      desktop: path.join(home, 'Desktop'),
+      downloads: path.join(home, 'Downloads'),
+      documents: path.join(home, 'Documents'),
+      pictures: path.join(home, 'Pictures'),
+      project: ROOT,
+      c: 'C:\\',
+      d: 'D:\\',
+    };
+    const target = map[action.target];
+    if (!target) return { ok: false, message: 'Không tìm thấy thư mục.' };
+    const err = await shell.openPath(target);
+    return { ok: !err, message: err || target };
+  }
+
+  // WALL·E: Local apps
+  if (action.type === 'open-app') {
+    const spec = LOCAL_APPS[action.app];
+    if (!spec) return { ok: false, message: 'Chưa hỗ trợ ứng dụng này.' };
+    if (spec.uri) {
+      await shell.openExternal(spec.uri);
+      return { ok: true };
+    }
+    const child = spawn(spec.cmd, spec.args, { detached: true, stdio: 'ignore', windowsHide: false });
+    child.unref();
+    return { ok: true };
+  }
+
+  // WALL·E: Local PC system info & health advice
+  if (action.type === 'sys-info') {
+    return getLaptopHealth();
+  }
+
+  // WALL·E: Save quick local note to Desktop\WALL-E-Notes.txt
+  if (action.type === 'save-note') {
+    const note = String(action.text || '').trim();
+    if (!note) return { ok: false, message: 'Ghi chú trống.' };
+    const notePath = path.join(os.homedir(), 'Desktop', 'WALL-E-Notes.txt');
+    const stamp = new Date().toLocaleString('vi-VN');
+    fs.appendFileSync(notePath, `[${stamp}] ${note}${os.EOL}`, 'utf8');
+    return { ok: true, path: notePath };
+  }
+
+  // WALL·E: Read or open local notes
+  if (action.type === 'read-notes') {
+    const notePath = path.join(os.homedir(), 'Desktop', 'WALL-E-Notes.txt');
+    if (!fs.existsSync(notePath)) return { ok: false, message: 'Chưa có ghi chú nào trên Desktop ạ.' };
+    const lines = fs.readFileSync(notePath, 'utf8').trim().split(/\r?\n/).filter(Boolean);
+    const recent = lines.slice(-3).map((l) => l.replace(/^\[[^\]]+\]\s*/, ''));
+    return { ok: true, count: lines.length, recent };
+  }
+  if (action.type === 'open-notes') {
+    const notePath = path.join(os.homedir(), 'Desktop', 'WALL-E-Notes.txt');
+    if (!fs.existsSync(notePath)) fs.writeFileSync(notePath, '', 'utf8');
+    await shell.openPath(notePath);
+    return { ok: true };
+  }
+
+  // EVE: System Media & Volume keys
+  if (action.type === 'media-key') {
+    const map = {
+      'play-pause': ['0xB3', 1],
+      next: ['0xB0', 1],
+      prev: ['0xB1', 1],
+      'vol-up': ['0xAF', 5],
+      'vol-down': ['0xAE', 5],
+      mute: ['0xAD', 1],
+    };
+    const spec = map[action.key];
+    if (!spec) return { ok: false };
+    await sendMediaKey(spec[0], spec[1]);
+    return { ok: true };
+  }
+
+  // EVE: Real-time weather
+  if (action.type === 'weather') {
+    const w = await fetchWeatherSummary(action.place || '');
+    return w || { ok: false };
+  }
+
+  // Optional local LM Studio AI chat (if user has LM Studio server running on 127.0.0.1:1234)
+  if (action.type === 'llm-chat') {
+    const reply = await askLocalLMStudio(action.who || 'eve', String(action.text || ''));
+    return reply ? { ok: true, reply } : { ok: false };
+  }
+
+  return { ok: false, message: 'Hành động chưa hỗ trợ.' };
+});
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.whenReady().then(async () => {
+    session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
+      callback(permission === 'media' || permission === 'audioCapture');
+    });
+
+    await startEmbeddedServer();
+    createOverlayWindow();
+
+    globalShortcut.register('CommandOrControl+Shift+Space', () => {
+      ensureOverlayVisible();
+      win?.focus();
+      sendCommand('start-voice');
+    });
+
+    tray = new Tray(createTrayIcon());
+    tray.setToolTip('WALL·E & EVE Desktop Pet (Ctrl+Shift+Space để ra lệnh giọng nói)');
+    tray.on('click', () => sendCommand('wave-all'));
+    rebuildTrayMenu();
+    startHealthWatchdog();
+  });
+
+  app.on('will-quit', () => {
+    if (healthTimer) clearInterval(healthTimer);
+    globalShortcut.unregisterAll();
+  });
+
+  app.on('before-quit', () => {
+    if (server) {
+      server.closeAllConnections?.();
+      server.close();
+      server = null;
+    }
+  });
+
+  app.on('window-all-closed', () => {
+    app.quit();
+  });
+}

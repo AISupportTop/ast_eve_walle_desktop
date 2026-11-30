@@ -1,0 +1,19 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('desktopPet', {
+  setIgnoreMouse(ignore) {
+    ipcRenderer.send('pet:ignore-mouse', Boolean(ignore));
+  },
+  onCommand(callback) {
+    ipcRenderer.on('pet:command', (_event, cmd) => callback(cmd));
+  },
+  tts(who, text) {
+    return ipcRenderer.invoke('pet:tts', { who, text });
+  },
+  stt(wavBuffer) {
+    return ipcRenderer.invoke('pet:stt', wavBuffer);
+  },
+  runAction(action) {
+    return ipcRenderer.invoke('pet:action', action);
+  },
+});

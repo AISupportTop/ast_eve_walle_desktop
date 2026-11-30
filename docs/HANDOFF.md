@@ -1,4 +1,4 @@
-﻿# Bàn giao phiên — JARVIS / WALL·E 3D
+# Bàn giao phiên — JARVIS / WALL·E 3D
 
 > **Cập nhật 2026-11-30:** đã khảo sát ([SURVEY-2026-11-30.md](SURVEY-2026-11-30.md)) và **vá xong R01–R08**:
 > nút clip EVE + autoplay EVE + chặn race `loadModel` (`viewer.html`), allowlist/chặn traversal (`server.js`),

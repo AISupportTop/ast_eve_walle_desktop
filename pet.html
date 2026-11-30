@@ -1,0 +1,1587 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>WALL·E &amp; EVE — Desktop Pet</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent !important;
+    user-select: none;
+    -webkit-user-select: none;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    background: transparent !important;
+  }
+  #status {
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    background: rgba(8, 16, 28, 0.86);
+    border: 1px solid rgba(95, 231, 255, 0.5);
+    color: #d8f6ff;
+    font-size: 12.5px;
+    letter-spacing: 0.02em;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+    pointer-events: none;
+    transition: opacity 0.35s ease;
+  }
+  #status.hide { opacity: 0; }
+
+  .bubble {
+    position: fixed;
+    transform: translate(-50%, -100%);
+    max-width: 260px;
+    padding: 6px 12px;
+    border-radius: 14px;
+    background: rgba(10, 18, 30, 0.9);
+    border: 1px solid rgba(110, 231, 255, 0.65);
+    color: #eefbff;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.35;
+    text-align: center;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.25s ease;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  }
+  .bubble.walle {
+    border-color: rgba(245, 180, 56, 0.78);
+    color: #fff5df;
+  }
+  .bubble.alert {
+    background: rgba(58, 12, 16, 0.94);
+    border-color: #ff5c6c;
+    color: #ffe8eb;
+    box-shadow: 0 6px 22px rgba(255, 75, 92, 0.45);
+  }
+  .bubble.show { opacity: 1; }
+
+  #chatBox {
+    position: fixed;
+    left: 75%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    display: none;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 10px;
+    border-radius: 999px;
+    background: rgba(9, 17, 29, 0.92);
+    border: 1px solid rgba(95, 231, 255, 0.58);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
+    backdrop-filter: blur(10px);
+    z-index: 20;
+  }
+  #chatBox.open { display: flex; }
+  #chatInput {
+    width: 340px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+    padding: 7px 14px;
+    color: #f0fbff;
+    font-size: 13px;
+    outline: none;
+  }
+  #chatInput:focus { border-color: rgba(95, 231, 255, 0.85); }
+  #chatBox button {
+    border: none;
+    border-radius: 999px;
+    padding: 7px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    color: #06131f;
+    background: #66e4ff;
+  }
+  #chatBox button.secondary {
+    background: rgba(255, 255, 255, 0.14);
+    color: #dff6ff;
+    padding: 7px 10px;
+  }
+  #chatBox button.recording {
+    background: #ff4b5c;
+    color: #ffffff;
+    box-shadow: 0 0 12px rgba(255, 75, 92, 0.75);
+  }
+  #chatBox button:hover { filter: brightness(1.1); }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/vendor/three.module.js",
+    "three/addons/": "/vendor/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="status">Đang triệu hồi EVE &amp; WALL·E…</div>
+<div id="bubble-walle" class="bubble walle"></div>
+<div id="bubble-eve" class="bubble"></div>
+
+<form id="chatBox" autocomplete="off">
+  <input id="chatInput" type="text" placeholder="Gọi EVE (nhạc/web) hoặc WALL·E (máy local)… hoặc bấm 🎤" />
+  <button type="button" id="chatMic" class="secondary" title="Ra lệnh bằng giọng nói (Ctrl+Shift+Space)">🎤</button>
+  <button type="submit">Gửi</button>
+  <button type="button" id="chatSound" class="secondary" title="Bật/tắt giọng nói">🔊</button>
+  <button type="button" id="chatClose" class="secondary" title="Đóng">✕</button>
+</form>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const statusEl = document.getElementById('status');
+const chatBox = document.getElementById('chatBox');
+const chatInput = document.getElementById('chatInput');
+const chatMicBtn = document.getElementById('chatMic');
+const chatSoundBtn = document.getElementById('chatSound');
+const chatCloseBtn = document.getElementById('chatClose');
+const petBridge = window.desktopPet || null;
+
+// --- Sound & Fast Natural Vietnamese Voice ---
+let soundEnabled = true;
+let audioCtx = null;
+let cachedViVoice = null;
+
+function refreshVoices() {
+  if (!('speechSynthesis' in window)) return;
+  const voices = window.speechSynthesis.getVoices();
+  cachedViVoice =
+    voices.find((v) => /^vi/i.test(v.lang)) ||
+    voices.find((v) => /viet/i.test(v.name)) ||
+    null;
+}
+if ('speechSynthesis' in window) {
+  refreshVoices();
+  window.speechSynthesis.onvoiceschanged = refreshVoices;
+}
+
+function playRobotChime(who) {
+  if (!soundEnabled) return;
+  try {
+    const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextCtor) return;
+    if (!audioCtx) audioCtx = new AudioContextCtor();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    if (who === 'walle') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(250, now);
+      osc.frequency.linearRampToValueAtTime(390, now + 0.07);
+      osc.frequency.linearRampToValueAtTime(310, now + 0.15);
+    } else {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(820, now);
+      osc.frequency.exponentialRampToValueAtTime(1280, now + 0.08);
+      osc.frequency.exponentialRampToValueAtTime(1020, now + 0.17);
+    }
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.055, now + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.start(now);
+    osc.stop(now + 0.2);
+  } catch { /* ignore */ }
+}
+
+const speechQueue = [];
+let speakingNow = false;
+let currentAudio = null;
+
+function stopSpeechQueue() {
+  speechQueue.length = 0;
+  if (currentAudio) {
+    currentAudio.pause();
+    currentAudio = null;
+  }
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  speakingNow = false;
+}
+
+async function pumpSpeechQueue() {
+  if (speakingNow || !speechQueue.length) return;
+  speakingNow = true;
+  const { who, clean } = speechQueue.shift();
+
+  try {
+    playRobotChime(who);
+    const dataUrl = petBridge?.tts ? await petBridge.tts(who, clean) : null;
+    if (dataUrl && soundEnabled) {
+      await new Promise((resolve) => {
+        const audio = new Audio(dataUrl);
+        currentAudio = audio;
+        // Snappy, natural Vietnamese speed: EVE brighter/faster, WALL·E warm & brisk
+        audio.playbackRate = who === 'eve' ? 1.22 : 1.14;
+        audio.preservesPitch = true;
+        audio.volume = 0.92;
+        audio.onended = resolve;
+        audio.onerror = resolve;
+        audio.play().catch(resolve);
+      });
+      currentAudio = null;
+    } else if (soundEnabled && 'speechSynthesis' in window) {
+      await new Promise((resolve) => {
+        const utter = new SpeechSynthesisUtterance(clean);
+        utter.lang = cachedViVoice?.lang || 'vi-VN';
+        if (cachedViVoice) utter.voice = cachedViVoice;
+        utter.pitch = who === 'walle' ? 0.86 : 1.32;
+        utter.rate = who === 'eve' ? 1.2 : 1.12;
+        utter.volume = 0.85;
+        utter.onend = resolve;
+        utter.onerror = resolve;
+        window.speechSynthesis.speak(utter);
+      });
+    }
+  } catch { /* ignore */ }
+
+  speakingNow = false;
+  if (speechQueue.length) pumpSpeechQueue();
+}
+
+function speakText(who, rawText) {
+  if (!soundEnabled) return;
+  const clean = rawText.replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, '').replace(/\s+/g, ' ').trim();
+  if (!clean) return;
+  speechQueue.push({ who, clean });
+  pumpSpeechQueue();
+}
+
+// --- Renderer & Transparent Scene ---
+const renderer = new THREE.WebGLRenderer({
+  antialias: true,
+  alpha: true,
+  powerPreference: 'high-performance',
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x000000, 0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = null;
+
+const CAMERA_Z = 22;
+const CAMERA_FOV = 30;
+const camera = new THREE.PerspectiveCamera(CAMERA_FOV, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 0, CAMERA_Z);
+camera.lookAt(0, 0, 0);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.05).texture;
+
+scene.add(new THREE.HemisphereLight('#a8ccff', '#162030', 0.75));
+const keyLight = new THREE.DirectionalLight('#fff2df', 2.5);
+keyLight.position.set(6, 10, 12);
+scene.add(keyLight);
+const rimLight = new THREE.DirectionalLight('#5fe7ff', 1.4);
+rimLight.position.set(-7, 4, -5);
+scene.add(rimLight);
+
+let primaryRightFrac = 1.0;
+
+function getWorldBounds(marginX = 1.35, marginY = 1.15) {
+  const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * camera.position.z;
+  const halfW = halfH * (window.innerWidth / Math.max(1, window.innerHeight));
+  return {
+    minX: -Math.max(1, halfW - marginX),
+    maxX: Math.max(1, halfW - marginX),
+    minY: -Math.max(1, halfH - marginY),
+    maxY: Math.max(1, halfH - marginY),
+    halfW,
+    halfH,
+  };
+}
+
+// Fixed top-right corner of the primary display: EVE on top, WALL·E right below EVE.
+function getHomePosition(id) {
+  const b = getWorldBounds(1.2, 0.9);
+  const rightEdge = THREE.MathUtils.lerp(-b.halfW, b.halfW, primaryRightFrac);
+  const homeX = Math.min(b.maxX, rightEdge - 1.35 * petScale);
+  const topY = b.halfH - 2.15 * petScale;
+  if (id === 'eve') {
+    return new THREE.Vector3(homeX, topY, 0);
+  }
+  return new THREE.Vector3(homeX, topY - 2.75 * petScale, 0);
+}
+
+function fitModelToHeight(root, targetHeight) {
+  const box = new THREE.Box3().setFromObject(root);
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+  const scale = targetHeight / Math.max(size.y, 0.001);
+  root.scale.setScalar(scale);
+  root.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+}
+
+const loader = new GLTFLoader();
+function loadGLB(url) {
+  return new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
+}
+
+// --- Character Agents & Roaming Schedule ---
+const AGENTS = [];
+const HIT_PROXIES = [];
+let petScale = 1.0;
+
+// Default: parked at top-right corner (home). Every 15 minutes (or manual toggle), go roaming!
+const AUTO_ROAM_INTERVAL_SEC = 15 * 60;
+const AUTO_ROAM_DURATION_SEC = 48;
+let roamingMode = false;
+let manualRoam = false;
+let nextAutoRoamIn = AUTO_ROAM_INTERVAL_SEC;
+let roamRemaining = 0;
+let roamDialogueCooldown = 12;
+let activeDialogueTimers = [];
+let lastDialogueIdx = -1;
+
+// 12 diverse, lively dialogues when WALL·E & EVE meet during roaming
+const DIALOGUES = [
+  [
+    { who: 'walle', clip: 'Wave', text: 'EVE ơi, Sếp làm việc chăm quá, tụi mình đi dạo xíu nha!' },
+    { who: 'eve', clip: 'EveWave', text: 'Đi thôi WALL·E! Tớ vừa lướt mạng thấy nhiều nhạc hay lắm!' },
+    { who: 'walle', clip: 'PickUp', text: 'Tớ thì vừa canh RAM cho Sếp, máy chạy mượt lắm!' },
+  ],
+  [
+    { who: 'eve', clip: 'EveLook', text: 'WALL·E này, cậu thích nghe nhạc lofi hay nhạc sôi động?' },
+    { who: 'walle', clip: 'Wave', text: 'Tớ thích nhạc phim cũ, nghe êm tai cực kỳ!' },
+    { who: 'eve', clip: 'EveBlink', text: 'Lát Sếp rảnh, tớ mở YouTube cho cả nhà nghe chung nhé!' },
+  ],
+  [
+    { who: 'walle', clip: 'PutDown', text: 'Báo cáo EVE, mấy thư mục trên ổ D hôm nay gọn gàng lắm!' },
+    { who: 'eve', clip: 'EveWave', text: 'Giỏi quá WALL·E! Cậu đúng là quản gia số một của Sếp!' },
+  ],
+  [
+    { who: 'eve', clip: 'EveBlink', text: 'Này WALL·E, cậu có nhớ nhắc Sếp uống nước không đó?' },
+    { who: 'walle', clip: 'Wave', text: 'Nhớ chứ! Sếp ơi, làm ngụm nước cho tỉnh táo nha!' },
+    { who: 'eve', clip: 'EveWave', text: 'Cả nghỉ mắt 20 giây nữa nhé Sếp ơi!' },
+  ],
+  [
+    { who: 'walle', clip: 'PickUp', text: 'EVE ơi, tớ mới nhặt được một ý tưởng hay cực!' },
+    { who: 'eve', clip: 'EveLook', text: 'Ý tưởng gì thế WALL·E, kể tớ nghe xem nào?' },
+    { who: 'walle', clip: 'Wave', text: 'Khi nào Sếp bí ý tưởng, tớ ghi chú lại còn cậu tìm Google phụ nhé!' },
+    { who: 'eve', clip: 'EveWave', text: 'Quá chuẩn luôn, song kiếm hợp bích!' },
+  ],
+  [
+    { who: 'eve', clip: 'EveWave', text: 'Bay từ màn hình trái sang màn hình phải thích thật đó!' },
+    { who: 'walle', clip: 'Wave', text: 'Cậu bay nhanh quá, bánh xích tớ chạy theo hụt hơi luôn!' },
+    { who: 'eve', clip: 'EveBlink', text: 'Hihi, để tớ bay chậm lại chờ cậu nhé!' },
+  ],
+  [
+    { who: 'walle', clip: 'Wave', text: 'EVE ơi, ngoài kia trời nắng hay mưa thế?' },
+    { who: 'eve', clip: 'EveLook', text: 'Để Sếp cần thì chỉ cần bảo thời tiết là tớ tra ngay!' },
+  ],
+  [
+    { who: 'eve', clip: 'EveLook', text: 'Cậu nhìn mấy biểu tượng trên màn hình kìa, xếp ngay ngắn ghê!' },
+    { who: 'walle', clip: 'PutDown', text: 'Công của Sếp đó, tớ chỉ đi tuần tra canh giữ thôi!' },
+  ],
+  [
+    { who: 'walle', clip: 'PickUp', text: 'Tớ đố EVE nhé: cái gì càng dùng nhiều lại càng nhẹ đầu?' },
+    { who: 'eve', clip: 'EveBlink', text: 'À, có phải là nhờ tụi mình ghi chú và tìm kiếm phụ Sếp không?' },
+    { who: 'walle', clip: 'Wave', text: 'Chuẩn không cần chỉnh luôn EVE!' },
+  ],
+  [
+    { who: 'eve', clip: 'EveWave', text: 'Hôm nay Sếp trông năng lượng ghê, kiểu gì cũng xong việc sớm!' },
+    { who: 'walle', clip: 'Wave', text: 'Xong việc sớm rồi EVE mở phim cho Sếp thư giãn nhé!' },
+  ],
+  [
+    { who: 'walle', clip: 'Wave', text: 'EVE ơi, cậu có thấy tụi mình giống hai phi hành gia nhỏ không?' },
+    { who: 'eve', clip: 'EveWave', text: 'Đúng rồi, du hành giữa hai màn hình vũ trụ của Sếp nè!' },
+  ],
+  [
+    { who: 'eve', clip: 'EveBlink', text: 'Đi dạo một vòng xong thấy khỏe hẳn ra WALL·E ha!' },
+    { who: 'walle', clip: 'PutDown', text: 'Ừ, lát nữa tụi mình về lại góc trên bên phải trực chiến cho Sếp nhé!' },
+  ],
+];
+
+const CONFIGS = [
+  {
+    id: 'walle',
+    label: 'WALL·E',
+    url: '/models/wall-e-rigged.glb',
+    fallbackUrl: '/models/wall-e-keys.glb',
+    height: 1.65,
+    zPlane: 0.0,
+    speed: 2.2,
+    loopClip: 'Scene.002',
+    actionClips: ['Wave', 'PickUp', 'PutDown'],
+    bubbleEl: document.getElementById('bubble-walle'),
+  },
+  {
+    id: 'eve',
+    label: 'EVE',
+    url: '/models/eve.glb',
+    fallbackUrl: null,
+    height: 1.5,
+    zPlane: 0.0,
+    speed: 2.95,
+    loopClip: 'EveHover',
+    actionClips: ['EveWave', 'EveLook', 'EveBlink'],
+    bubbleEl: document.getElementById('bubble-eve'),
+  },
+];
+
+function getAgent(id) {
+  return AGENTS.find((a) => a.cfg.id === id) || null;
+}
+
+function clearDialogueTimers() {
+  for (const t of activeDialogueTimers) clearTimeout(t);
+  activeDialogueTimers = [];
+}
+
+function runDialogue(lines, { speak = true } = {}) {
+  clearDialogueTimers();
+  if (speak) stopSpeechQueue();
+  let delay = 0;
+  for (const line of lines) {
+    const id = setTimeout(() => {
+      const a = getAgent(line.who);
+      if (!a || !a.loaded) return;
+      if (line.clip && a.actions[line.clip]) a.playClip(line.clip, { oneshot: true });
+      a.say(line.text, 3.6, { speak });
+      if (roamingMode) {
+        a.state = 'idle';
+        a.timer = 3.5;
+      }
+    }, delay);
+    activeDialogueTimers.push(id);
+    delay += 2700;
+  }
+}
+
+function pickNextDialogue() {
+  let idx = Math.floor(Math.random() * DIALOGUES.length);
+  if (idx === lastDialogueIdx) idx = (idx + 1) % DIALOGUES.length;
+  lastDialogueIdx = idx;
+  return DIALOGUES[idx];
+}
+
+function showStatusToast(msg, ms = 2200) {
+  statusEl.textContent = msg;
+  statusEl.classList.remove('hide');
+  setTimeout(() => statusEl.classList.add('hide'), ms);
+}
+
+function createAgent(cfg) {
+  const mover = new THREE.Group();
+  mover.name = `pet_${cfg.id}`;
+  const visual = new THREE.Group();
+  mover.add(visual);
+
+  const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
+  const proxyGeo = new THREE.SphereGeometry(cfg.height * 0.62, 12, 10);
+  const proxy = new THREE.Mesh(proxyGeo, proxyMat);
+  proxy.position.set(0, cfg.height * 0.52, 0);
+  proxy.userData.agentId = cfg.id;
+  mover.add(proxy);
+
+  scene.add(mover);
+
+  const home = getHomePosition(cfg.id);
+  mover.position.copy(home);
+
+  const agent = {
+    cfg,
+    mover,
+    visual,
+    proxy,
+    mixer: null,
+    actions: Object.create(null),
+    activeClip: null,
+    state: 'home', // 'home' | 'return' | 'move' | 'idle' | 'greet' | 'drag'
+    target: home.clone(),
+    vel: new THREE.Vector3(),
+    yaw: 0,
+    timer: 3 + Math.random() * 4,
+    homeActionTimer: 7 + Math.random() * 8,
+    bubbleUntil: 0,
+    loaded: false,
+    playClip(name, { oneshot = false } = {}) {
+      const next = this.actions[name];
+      if (!this.mixer || !next) return;
+      const prev = this.activeClip ? this.actions[this.activeClip] : null;
+      for (const act of Object.values(this.actions)) {
+        if (act !== prev && act !== next) act.stop();
+      }
+      next.reset();
+      next.enabled = true;
+      next.setLoop(oneshot ? THREE.LoopOnce : THREE.LoopRepeat, oneshot ? 1 : Infinity);
+      next.clampWhenFinished = false;
+      next.setEffectiveWeight(1);
+      next.setEffectiveTimeScale(1);
+      next.play();
+      if (prev && prev !== next && prev.enabled) {
+        prev.crossFadeTo(next, 0.25, false);
+      } else {
+        next.fadeIn(0.25);
+      }
+      this.activeClip = name;
+    },
+    say(text, durationSec = 3.2, { speak = false, alert = false } = {}) {
+      cfg.bubbleEl.textContent = text;
+      cfg.bubbleEl.classList.toggle('alert', Boolean(alert));
+      cfg.bubbleEl.classList.add('show');
+      this.bubbleUntil = performance.now() / 1000 + durationSec;
+      if (speak) speakText(cfg.id, text);
+    },
+    pickRandomTarget() {
+      const b = getWorldBounds(1.5 * petScale, 1.4 * petScale);
+      const other = AGENTS.find((o) => o !== this && o.loaded);
+      let tx = 0, ty = 0;
+      for (let attempt = 0; attempt < 8; attempt++) {
+        tx = THREE.MathUtils.lerp(b.minX, b.maxX, Math.random());
+        ty = THREE.MathUtils.lerp(b.minY, b.maxY, Math.random());
+        if (!other || Math.hypot(tx - other.mover.position.x, ty - other.mover.position.y) > 3.2 * petScale) {
+          break;
+        }
+      }
+      this.target.set(tx, ty, cfg.zPlane);
+      this.state = 'move';
+    },
+    greetBossOnCall() {
+      if (cfg.id === 'eve') {
+        this.playClip('EveWave', { oneshot: true });
+        this.say('Dạ EVE đây Sếp! Sếp muốn nghe nhạc, mở YouTube hay tra Google gì ạ?', 3.8, { speak: true });
+      } else {
+        this.playClip('Wave', { oneshot: true });
+        this.say('WALL·E có mặt thưa Sếp! Sếp cần kiểm tra máy, ghi chú hay mở ứng dụng gì ạ?', 3.8, { speak: true });
+      }
+      openChat();
+    },
+  };
+
+  HIT_PROXIES.push(proxy);
+  AGENTS.push(agent);
+  return agent;
+}
+
+function startRoaming({ manual = false } = {}) {
+  roamingMode = true;
+  manualRoam = manual;
+  roamRemaining = manual ? Infinity : AUTO_ROAM_DURATION_SEC;
+  roamDialogueCooldown = 9;
+  for (const a of AGENTS) {
+    if (a.loaded) a.pickRandomTarget();
+  }
+  showStatusToast(manual ? 'Hai pet đang đi chơi vòng vòng!' : 'Đến giờ nghỉ 15 phút — hai pet đi dạo chút nhé!');
+}
+
+function goHome() {
+  roamingMode = false;
+  manualRoam = false;
+  nextAutoRoamIn = AUTO_ROAM_INTERVAL_SEC;
+  for (const a of AGENTS) {
+    if (!a.loaded) continue;
+    a.target.copy(getHomePosition(a.cfg.id));
+    a.state = 'return';
+  }
+  showStatusToast('Hai pet đang quay về góc trên bên phải.');
+}
+
+let greetSpoken = false;
+function triggerGatherAndGreet() {
+  if (AGENTS.length < 2) return;
+  greetSpoken = false;
+  roamingMode = true;
+  if (!manualRoam) roamRemaining = Math.max(roamRemaining, 16);
+  const b = getWorldBounds(3.0 * petScale, 1.8 * petScale);
+  const cx = THREE.MathUtils.lerp(b.minX * 0.55, b.maxX * 0.55, Math.random());
+  const cy = THREE.MathUtils.lerp(b.minY * 0.55, b.maxY * 0.55, Math.random());
+  const gap = 1.55 * petScale;
+  AGENTS[0].target.set(cx - gap, cy, 0);
+  AGENTS[0].state = 'greet';
+  AGENTS[1].target.set(cx + gap, cy, 0);
+  AGENTS[1].state = 'greet';
+}
+
+function triggerWaveAll() {
+  runDialogue([
+    { who: 'eve', clip: 'EveWave', text: 'EVE chào Sếp! Chúc Sếp một ngày tuyệt vời!' },
+    { who: 'walle', clip: 'Wave', text: 'WALL·E luôn sẵn sàng phục vụ Sếp!' },
+  ], { speak: true });
+}
+
+function setPetScale(nextScale) {
+  petScale = THREE.MathUtils.clamp(nextScale, 0.55, 1.8);
+  for (const a of AGENTS) {
+    a.mover.scale.setScalar(petScale);
+    if (a.state === 'home') a.mover.position.copy(getHomePosition(a.cfg.id));
+  }
+}
+
+function getStartupGreeting() {
+  const hr = new Date().getHours();
+  if (hr < 12) return 'Chào buổi sáng Sếp! EVE đã sẵn sàng hỗ trợ giải trí và internet cho Sếp rồi ạ!';
+  if (hr < 18) return 'Chào buổi chiều Sếp! EVE chúc Sếp làm việc thật hiệu quả nhé!';
+  return 'Chào buổi tối Sếp! EVE luôn sẵn sàng đồng hành cùng Sếp nè!';
+}
+
+async function initCharacters() {
+  const agents = CONFIGS.map(createAgent);
+  let loadedCount = 0;
+
+  await Promise.all(agents.map(async (agent) => {
+    let gltf;
+    try {
+      gltf = await loadGLB(agent.cfg.url);
+    } catch (err) {
+      if (agent.cfg.fallbackUrl) gltf = await loadGLB(agent.cfg.fallbackUrl);
+      else throw err;
+    }
+
+    const root = gltf.scene;
+    fitModelToHeight(root, agent.cfg.height);
+    agent.visual.add(root);
+
+    if (gltf.animations && gltf.animations.length) {
+      agent.mixer = new THREE.AnimationMixer(root);
+      for (const clip of gltf.animations) {
+        agent.actions[clip.name] = agent.mixer.clipAction(clip);
+      }
+      agent.mixer.addEventListener('finished', (ev) => {
+        const finishedName = ev.action.getClip().name;
+        if (agent.activeClip === finishedName && finishedName !== agent.cfg.loopClip) {
+          agent.playClip(agent.cfg.loopClip, { oneshot: false });
+        }
+      });
+      const initial = agent.actions[agent.cfg.loopClip]
+        ? agent.cfg.loopClip
+        : gltf.animations[0].name;
+      agent.playClip(initial, { oneshot: false });
+    }
+
+    agent.mover.position.copy(getHomePosition(agent.cfg.id));
+    agent.target.copy(agent.mover.position);
+    agent.state = 'home';
+    agent.loaded = true;
+    loadedCount++;
+    statusEl.textContent = loadedCount < agents.length
+      ? `Đã tải ${agent.cfg.label} (${loadedCount}/${agents.length})…`
+      : 'EVE & WALL·E đã vào vị trí! (Ctrl+Shift+Space để nói)';
+  }));
+
+  setTimeout(() => statusEl.classList.add('hide'), 3000);
+
+  // EVE proactively greets Sếp on laptop startup (with live weather if online)!
+  setTimeout(async () => {
+    const weather = await runPetAction({ type: 'weather', place: '' });
+    const greet = weather?.ok
+      ? `${getStartupGreeting()} ${weather.text}`
+      : getStartupGreeting();
+    runDialogue([
+      { who: 'eve', clip: 'EveWave', text: greet },
+      { who: 'walle', clip: 'Wave', text: 'WALL·E cũng có mặt, đang canh RAM, pin và máy local cho Sếp!' },
+    ], { speak: true });
+  }, 850);
+}
+
+// --- Voice Recording (16kHz Mono WAV -> Electron Python Vietnamese STT) ---
+let isRecording = false;
+let micStream = null;
+let micAudioCtx = null;
+let micProcessor = null;
+let micChunks = [];
+let micSampleRate = 16000;
+let micStopTimer = null;
+let micSpeechDetected = false;
+let micSilenceFrames = 0;
+
+function encodeWav16k(floatChunks, inputRate) {
+  let totalLen = 0;
+  for (const c of floatChunks) totalLen += c.length;
+  const merged = new Float32Array(totalLen);
+  let off = 0;
+  for (const c of floatChunks) { merged.set(c, off); off += c.length; }
+
+  const ratio = inputRate / 16000;
+  const outLen = Math.max(1, Math.floor(merged.length / ratio));
+  const samples = new Int16Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const s = Math.max(-1, Math.min(1, merged[Math.floor(i * ratio)] || 0));
+    samples[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+  }
+
+  const buf = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buf);
+  const writeStr = (pos, str) => { for (let i = 0; i < str.length; i++) view.setUint8(pos + i, str.charCodeAt(i)); };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, 16000, true);
+  view.setUint32(28, 32000, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, samples.length * 2, true);
+  new Uint8Array(buf, 44).set(new Uint8Array(samples.buffer));
+  return buf;
+}
+
+async function stopVoiceListening() {
+  if (!isRecording) return;
+  isRecording = false;
+  clearTimeout(micStopTimer);
+  chatMicBtn.classList.remove('recording');
+  chatMicBtn.textContent = '🎤';
+
+  try {
+    if (micProcessor) micProcessor.disconnect();
+    if (micAudioCtx) await micAudioCtx.close();
+    if (micStream) micStream.getTracks().forEach((t) => t.stop());
+  } catch { /* ignore */ }
+  micProcessor = null;
+  micAudioCtx = null;
+  micStream = null;
+
+  if (!micChunks.length) return;
+  showStatusToast('Đang nhận diện giọng nói…', 4000);
+  const wav = encodeWav16k(micChunks, micSampleRate);
+  micChunks = [];
+
+  if (!petBridge?.stt) {
+    showStatusToast('Chỉ hỗ trợ nhận diện giọng nói trong app Desktop Pet.', 2500);
+    return;
+  }
+
+  const res = await petBridge.stt(wav);
+  if (res?.ok && res.text) {
+    chatInput.value = res.text;
+    showStatusToast(`Nghe được: "${res.text}"`, 2200);
+    await handleUserMessage(res.text);
+    chatInput.value = '';
+  } else {
+    showStatusToast('Chưa nghe rõ, Sếp nói lại giúp nhé!', 2200);
+    const eve = getAgent('eve');
+    if (eve) eve.say('EVE chưa nghe rõ, Sếp nói lại giúp EVE nhé!', 2.6, { speak: true });
+  }
+}
+
+async function startVoiceListening() {
+  if (isRecording) {
+    await stopVoiceListening();
+    return;
+  }
+  stopSpeechQueue();
+  openChat();
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+    micAudioCtx = new AudioContextCtor();
+    micSampleRate = micAudioCtx.sampleRate || 44100;
+    const src = micAudioCtx.createMediaStreamSource(micStream);
+    micProcessor = micAudioCtx.createScriptProcessor(4096, 1, 1);
+    micChunks = [];
+    micSpeechDetected = false;
+    micSilenceFrames = 0;
+
+    micProcessor.onaudioprocess = (ev) => {
+      if (!isRecording) return;
+      const data = new Float32Array(ev.inputBuffer.getChannelData(0));
+      micChunks.push(data);
+      let rms = 0;
+      for (let i = 0; i < data.length; i++) rms += data[i] * data[i];
+      rms = Math.sqrt(rms / data.length);
+      if (rms > 0.018) {
+        micSpeechDetected = true;
+        micSilenceFrames = 0;
+      } else if (micSpeechDetected) {
+        micSilenceFrames++;
+        // Auto-stop ~1.2s after user finishes speaking
+        if (micSilenceFrames > 14) stopVoiceListening();
+      }
+    };
+
+    src.connect(micProcessor);
+    micProcessor.connect(micAudioCtx.destination);
+    isRecording = true;
+    chatMicBtn.classList.add('recording');
+    chatMicBtn.textContent = '⏹';
+    showStatusToast('🎤 Đang nghe Sếp nói… (nói xong tự dừng)', 6500);
+    playRobotChime('eve');
+
+    // Safety cap at 6.5 seconds
+    micStopTimer = setTimeout(() => stopVoiceListening(), 6500);
+  } catch (err) {
+    showStatusToast('Không mở được micro: ' + (err?.message || err), 3000);
+  }
+}
+
+// --- Chat & Command Routing ---
+let chatOpen = false;
+
+function openChat() {
+  chatOpen = true;
+  chatBox.classList.add('open');
+  setIgnoreMouse(false);
+  setTimeout(() => chatInput.focus(), 30);
+}
+
+function closeChat() {
+  chatOpen = false;
+  chatBox.classList.remove('open');
+  chatInput.blur();
+  setIgnoreMouse(true);
+}
+
+async function runPetAction(action) {
+  if (!petBridge?.runAction) return { ok: false, message: 'Chế độ trình duyệt không hỗ trợ lệnh hệ thống.' };
+  return petBridge.runAction(action);
+}
+
+const WEB_SHORTCUTS = [
+  [/\b(facebook|fb)\b/, 'Facebook', 'https://www.facebook.com'],
+  [/\b(tiktok)\b/, 'TikTok', 'https://www.tiktok.com'],
+  [/\b(spotify)\b/, 'Spotify', 'https://open.spotify.com'],
+  [/\b(netflix)\b/, 'Netflix', 'https://www.netflix.com'],
+  [/\b(gmail|mail)\b/, 'Gmail', 'https://mail.google.com'],
+  [/\b(chatgpt|gpt)\b/, 'ChatGPT', 'https://chatgpt.com'],
+  [/\b(github)\b/, 'GitHub', 'https://github.com'],
+  [/\b(zalo)\b/, 'Zalo Web', 'https://chat.zalo.me'],
+  [/\b(zing|zingmp3)\b/, 'Zing MP3', 'https://zingmp3.vn'],
+];
+
+async function handleUserMessage(text) {
+  const raw = text.trim();
+  const q = raw.toLowerCase();
+  if (!q) return;
+
+  // --- Roam / Go Home controls ---
+  if (/(đi chơi|đi dạo|vòng vòng|tự do đi)/.test(q)) {
+    startRoaming({ manual: true });
+    runDialogue([
+      { who: 'eve', clip: 'EveWave', text: 'Yay! Đi dạo một vòng thôi WALL·E ơi!' },
+      { who: 'walle', clip: 'Wave', text: 'Xuất phát ngay Sếp ơi!' },
+    ], { speak: true });
+    return;
+  }
+  if (/(về chỗ|về góc|đứng yên|dừng đi|nghỉ đi|tắt đi chơi)/.test(q)) {
+    goHome();
+    runDialogue([
+      { who: 'eve', clip: 'EveBlink', text: 'Dạ, tụi em về góc trên bên phải trực chiến ngay ạ!' },
+    ], { speak: true });
+    return;
+  }
+
+  // --- Calling a specific pet by name alone ---
+  if (/^(?:chào\s+|gọi\s+)?(?:eve|e-v-e|eva|i vi)(?:\s+ơi|\s+à|\s+nhé)?[.!?]*$/i.test(q)) {
+    const eve = getAgent('eve');
+    if (eve) {
+      eve.playClip('EveWave', { oneshot: true });
+      eve.say('Dạ EVE nghe ạ Sếp! Sếp cần nghe nhạc, mở YouTube hay tìm gì trên mạng ạ?', 3.8, { speak: true });
+    }
+    return;
+  }
+  if (/^(?:chào\s+|gọi\s+)?(?:wall[-·\s]?e|oai\s*ly|quô\s*ly|goa\s*ly)(?:\s+ơi|\s+à|\s+nhé)?[.!?]*$/i.test(q)) {
+    const walle = getAgent('walle');
+    if (walle) {
+      walle.playClip('Wave', { oneshot: true });
+      walle.say('Dạ WALL·E có mặt Sếp ơi! Sếp cần kiểm tra máy, ghi chú hay mở ứng dụng nào ạ?', 3.8, { speak: true });
+    }
+    return;
+  }
+
+  // --- Help / Role introduction ---
+  if (/(làm được gì|giúp gì|hướng dẫn|help|vai trò)/.test(q)) {
+    runDialogue([
+      { who: 'eve', clip: 'EveWave', text: 'EVE lo giải trí & internet: mở YouTube, nhạc, tìm Google, thời tiết, Facebook!' },
+      { who: 'walle', clip: 'Wave', text: 'WALL·E lo máy local: kiểm tra RAM, ổ đĩa, ghi chú, mở Downloads, Notepad, Máy tính, Blender!' },
+    ], { speak: true });
+    return;
+  }
+
+  // =========================================================================
+  // EVE — Giải trí & Internet
+  // =========================================================================
+  const ytMatch = raw.match(/^(?:eve\s+(?:ơi\s+)?)?(?:mở\s+youtube|youtube|nghe\s+nhạc|phát\s+nhạc|bật\s+nhạc|xem\s+video)(?:\s+(.*))?$/i);
+  if (ytMatch) {
+    const kw = (ytMatch[1] || '').trim();
+    const url = kw
+      ? 'https://www.youtube.com/results?search_query=' + encodeURIComponent(kw)
+      : 'https://www.youtube.com';
+    await runPetAction({ type: 'open-url', url });
+    runDialogue([
+      { who: 'eve', clip: 'EveWave', text: kw ? `Dạ Sếp, EVE đang mở YouTube tìm "${kw}" ngay đây!` : 'Dạ Sếp, EVE mở YouTube ngay ạ!' },
+    ], { speak: true });
+    return;
+  }
+
+  const searchMatch = raw.match(/^(?:eve\s+(?:ơi\s+)?)?(?:tìm\s+kiếm|tìm|google|tra\s+cứu|search)\s+(.+)$/i);
+  if (searchMatch) {
+    const kw = searchMatch[1].trim();
+    await runPetAction({ type: 'open-url', url: 'https://www.google.com/search?q=' + encodeURIComponent(kw) });
+    runDialogue([
+      { who: 'eve', clip: 'EveLook', text: `Để EVE tra Google "${kw}" ngay cho Sếp nhé!` },
+    ], { speak: true });
+    return;
+  }
+
+  if (/(thời tiết|weather)/.test(q)) {
+    const place = raw.replace(/.*(?:thời tiết|weather)\s*/i, '').replace(/^(ở|tại|hôm nay)\s+/i, '').trim();
+    const w = await runPetAction({ type: 'weather', place });
+    if (w?.ok) {
+      runDialogue([{ who: 'eve', clip: 'EveBlink', text: `Dạ Sếp, ${w.text}` }], { speak: true });
+    } else {
+      await runPetAction({ type: 'open-url', url: 'https://www.google.com/search?q=' + encodeURIComponent('thời tiết ' + (place || 'hôm nay')) });
+      runDialogue([{ who: 'eve', clip: 'EveBlink', text: `EVE mở dự báo thời tiết ${place || 'hôm nay'} cho Sếp xem nhé!` }], { speak: true });
+    }
+    return;
+  }
+
+  // EVE: System Media & Volume control
+  const mediaRules = [
+    [/(tạm dừng nhạc|dừng nhạc|pause nhạc|tiếp tục nhạc|play nhạc)/, 'play-pause', 'EVE đã bật/tạm dừng nhạc cho Sếp rồi ạ!'],
+    [/(qua bài|bài tiếp|chuyển bài|next bài|next)/, 'next', 'EVE chuyển sang bài tiếp theo cho Sếp nhé!'],
+    [/(bài trước|lùi bài|quay lại bài)/, 'prev', 'EVE quay lại bài trước rồi ạ!'],
+    [/(tăng âm lượng|to lên|âm lượng to|vặn to)/, 'vol-up', 'EVE đã tăng âm lượng lên cho Sếp!'],
+    [/(giảm âm lượng|nhỏ lại|âm lượng nhỏ|vặn nhỏ)/, 'vol-down', 'EVE đã giảm âm lượng xuống rồi ạ!'],
+    [/(tắt tiếng máy|tắt loa|im lặng máy|mute máy)/, 'mute', 'EVE đã tắt/bật tiếng hệ thống cho Sếp!'],
+  ];
+  for (const [re, key, reply] of mediaRules) {
+    if (re.test(q)) {
+      await runPetAction({ type: 'media-key', key });
+      runDialogue([{ who: 'eve', clip: 'EveWave', text: reply }], { speak: true });
+      return;
+    }
+  }
+
+  const urlMatch = raw.match(/(https?:\/\/\S+|\b[a-z0-9-]+\.(?:com|vn|net|org|io|ai)\b\S*)/i);
+  if (urlMatch) {
+    const u = /^https?:\/\//i.test(urlMatch[1]) ? urlMatch[1] : 'https://' + urlMatch[1];
+    await runPetAction({ type: 'open-url', url: u });
+    runDialogue([
+      { who: 'eve', clip: 'EveWave', text: `EVE đã mở trang ${urlMatch[1]} cho Sếp rồi ạ!` },
+    ], { speak: true });
+    return;
+  }
+  for (const [re, name, url] of WEB_SHORTCUTS) {
+    if (re.test(q)) {
+      await runPetAction({ type: 'open-url', url });
+      runDialogue([
+        { who: 'eve', clip: 'EveWave', text: `Dạ Sếp, EVE mở ${name} ngay đây!` },
+      ], { speak: true });
+      return;
+    }
+  }
+
+  // =========================================================================
+  // WALL·E — Công việc Local trên máy
+  // =========================================================================
+  if (/(kiểm tra máy|tình trạng máy|thông số|ram|cpu|ổ đĩa|dung lượng|hệ thống|cấu hình|pin)/.test(q)) {
+    const res = await runPetAction({ type: 'sys-info' });
+    const walle = getAgent('walle');
+    if (walle && res?.ok) {
+      walle.playClip(res.warnings?.length ? 'Wave' : 'PickUp', { oneshot: true });
+      walle.say(`Báo cáo Sếp: ${res.summary}`, 6.0, { speak: true, alert: Boolean(res.warnings?.length) });
+    }
+    return;
+  }
+
+  // WALL·E: Pomodoro / Countdown Reminder
+  const timerMatch = raw.match(/(?:hẹn|đếm\s+ngược|nhắc(?:\s+tôi|\s+sếp)?(?:\s+sau)?|pomodoro)\s*(\d+)?\s*(phút|giây|min|sec)?\s*(.*)/i);
+  if (timerMatch && (timerMatch[1] || /pomodoro/i.test(raw))) {
+    const num = Number(timerMatch[1] || 25);
+    const unit = (timerMatch[2] || 'phút').toLowerCase();
+    const label = (timerMatch[3] || '').trim() || 'nghỉ mắt và uống nước';
+    const ms = (unit.startsWith('giây') || unit.startsWith('sec')) ? num * 1000 : num * 60 * 1000;
+    runDialogue([
+      { who: 'walle', clip: 'PickUp', text: `Dạ Sếp, WALL·E đã đặt hẹn ${num} ${unit} để nhắc "${label}" rồi ạ!` },
+    ], { speak: true });
+    setTimeout(() => {
+      const walle = getAgent('walle');
+      if (walle) {
+        walle.playClip('Wave', { oneshot: true });
+        walle.say(`Sếp ơi, hết ${num} ${unit} rồi! Đến giờ ${label} nha Sếp!`, 6.0, { speak: true, alert: true });
+      }
+    }, Math.min(ms, 4 * 3600 * 1000));
+    return;
+  }
+
+  // WALL·E: Read or Open local notes
+  if (/(đọc ghi chú|xem ghi chú)/.test(q)) {
+    const res = await runPetAction({ type: 'read-notes' });
+    runDialogue([
+      {
+        who: 'walle',
+        clip: 'PickUp',
+        text: res?.ok
+          ? `Ghi chú gần nhất của Sếp (${res.count} mục): ${res.recent.join('; ')}`
+          : 'Chưa có ghi chú nào trên Desktop ạ Sếp!',
+      },
+    ], { speak: true });
+    return;
+  }
+  if (/(mở ghi chú|mở file ghi chú)/.test(q)) {
+    await runPetAction({ type: 'open-notes' });
+    runDialogue([{ who: 'walle', clip: 'PutDown', text: 'WALL·E đã mở file ghi chú trên Desktop cho Sếp!' }], { speak: true });
+    return;
+  }
+
+  const noteMatch = raw.match(/^(?:wall[-·\s]?e\s+(?:ơi\s+)?)?(?:ghi\s+chú|lưu\s+ghi\s+chú|note)\s*[:,-]?\s+(.+)$/i);
+  if (noteMatch) {
+    const content = noteMatch[1].trim();
+    const res = await runPetAction({ type: 'save-note', text: content });
+    runDialogue([
+      { who: 'walle', clip: 'PutDown', text: res.ok ? `WALL·E đã lưu ghi chú "${content}" vào Desktop cho Sếp rồi ạ!` : 'Chưa lưu được ghi chú Sếp ơi.' },
+    ], { speak: true });
+    return;
+  }
+
+  const folderRules = [
+    [/\b(downloads|tải xuống)\b/, 'downloads', 'thư mục Downloads'],
+    [/\b(desktop|màn hình nền)\b/, 'desktop', 'thư mục Desktop'],
+    [/\b(documents|tài liệu)\b/, 'documents', 'thư mục Documents'],
+    [/\b(pictures|hình ảnh|ảnh)\b/, 'pictures', 'thư mục Ảnh'],
+    [/\b(dự án|project|eve_walle)\b/, 'project', 'thư mục dự án EVE_WALLE'],
+    [/\b(ổ d|d:)\b/, 'd', 'ổ đĩa D'],
+    [/\b(ổ c|c:)\b/, 'c', 'ổ đĩa C'],
+  ];
+  if (/(mở|xem|vào|open)/.test(q)) {
+    for (const [re, target, label] of folderRules) {
+      if (re.test(q)) {
+        await runPetAction({ type: 'open-folder', target });
+        runDialogue([
+          { who: 'walle', clip: 'PickUp', text: `Dạ Sếp, WALL·E đã mở ${label} rồi ạ!` },
+        ], { speak: true });
+        return;
+      }
+    }
+  }
+
+  const appRules = [
+    [/\b(notepad|soạn thảo)\b/, 'notepad', 'Notepad'],
+    [/\b(máy tính|calc|calculator)\b/, 'calc', 'Máy tính'],
+    [/\b(paint|vẽ)\b/, 'paint', 'Paint'],
+    [/\b(explorer|thư mục|file)\b/, 'explorer', 'File Explorer'],
+    [/\b(powershell|terminal|cmd)\b/, 'powershell', 'PowerShell'],
+    [/\b(task manager|quản lý tác vụ)\b/, 'taskmgr', 'Task Manager'],
+    [/\b(chụp màn hình|snipping)\b/, 'snipping', 'công cụ Chụp màn hình'],
+    [/\b(cài đặt|settings)\b/, 'settings', 'Cài đặt Windows'],
+    [/\b(blender)\b/, 'blender', 'Blender'],
+  ];
+  for (const [re, appId, label] of appRules) {
+    if (re.test(q)) {
+      await runPetAction({ type: 'open-app', app: appId });
+      runDialogue([
+        { who: 'walle', clip: 'Wave', text: `Dạ Sếp, WALL·E mở ${label} ngay đây!` },
+      ], { speak: true });
+      return;
+    }
+  }
+
+  if (/(mấy giờ|giờ rồi|thời gian|hôm nay|ngày)/.test(q)) {
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const dd = now.toLocaleDateString('vi-VN');
+    runDialogue([
+      { who: 'walle', clip: 'Wave', text: `Dạ Sếp, bây giờ là ${hh} giờ ${mm} phút, ngày ${dd} ạ!` },
+    ], { speak: true });
+    return;
+  }
+
+  // =========================================================================
+  // Shared interactions
+  // =========================================================================
+  if (/(chào|hello|hi|vẫy|wave)/.test(q)) {
+    triggerWaveAll();
+    return;
+  }
+  if (/(nhặt|pick)/.test(q)) {
+    runDialogue([{ who: 'walle', clip: 'PickUp', text: 'Để WALL·E nhặt đồ cho Sếp nè!' }], { speak: true });
+    return;
+  }
+  if (/(đặt|put)/.test(q)) {
+    runDialogue([{ who: 'walle', clip: 'PutDown', text: 'Đặt xuống gọn gàng rồi thưa Sếp!' }], { speak: true });
+    return;
+  }
+  if (/(gặp nhau|nói chuyện với nhau|kể chuyện|tâm sự|giải trí|chán)/.test(q)) {
+    triggerGatherAndGreet();
+    return;
+  }
+  if (/(dễ thương|xinh|đẹp|yêu|thương|giỏi|tuyệt)/.test(q)) {
+    runDialogue([
+      { who: 'eve', clip: 'EveWave', text: 'Cảm ơn Sếp nhiều ạ, tụi em vui quá!' },
+      { who: 'walle', clip: 'Wave', text: 'Tụi em sẽ phục vụ Sếp hết mình luôn!' },
+    ], { speak: true });
+    return;
+  }
+
+  // Optional local AI via LM Studio (if Sếp has LM Studio server running on port 1234)
+  const askWho = /(wall[-·\s]?e|máy|file|ổ đĩa|windows|code|lập trình)/i.test(q) ? 'walle' : 'eve';
+  const aiRes = await runPetAction({ type: 'llm-chat', who: askWho, text: raw });
+  if (aiRes?.ok && aiRes.reply) {
+    runDialogue([
+      { who: askWho, clip: askWho === 'eve' ? 'EveWave' : 'Wave', text: aiRes.reply },
+    ], { speak: true });
+    return;
+  }
+
+  runDialogue([
+    { who: 'eve', clip: 'EveLook', text: 'Sếp cần nghe nhạc, chỉnh âm lượng, thời tiết hay tìm Google cứ gọi EVE nhé!' },
+    { who: 'walle', clip: 'Wave', text: 'Còn kiểm tra máy, hẹn giờ, mở app hay ghi chú cứ giao WALL·E ạ!' },
+  ], { speak: true });
+}
+
+chatBox.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const msg = chatInput.value.trim();
+  chatInput.value = '';
+  if (msg) handleUserMessage(msg);
+});
+
+chatMicBtn.addEventListener('click', () => startVoiceListening());
+chatCloseBtn.addEventListener('click', closeChat);
+chatSoundBtn.addEventListener('click', () => {
+  soundEnabled = !soundEnabled;
+  chatSoundBtn.textContent = soundEnabled ? '🔊' : '🔇';
+});
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && chatOpen) closeChat();
+});
+
+// --- Pointer Raycasting, Click-Through & Dragging ---
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+const dragPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+const planeHit = new THREE.Vector3();
+
+let lastIgnoreState = true;
+let hoveredAgent = null;
+let dragAgent = null;
+let dragOffset = new THREE.Vector3();
+let pointerDownPos = { x: 0, y: 0 };
+let didDrag = false;
+
+function setIgnoreMouse(ignore) {
+  if (ignore === lastIgnoreState) return;
+  lastIgnoreState = ignore;
+  if (petBridge?.setIgnoreMouse) petBridge.setIgnoreMouse(ignore);
+}
+
+function isOverChatBox(e) {
+  if (!chatOpen) return false;
+  const r = chatBox.getBoundingClientRect();
+  return e.clientX >= r.left - 6 && e.clientX <= r.right + 6 &&
+         e.clientY >= r.top - 6 && e.clientY <= r.bottom + 6;
+}
+
+function updateNDC(e) {
+  ndc.x = (e.clientX / window.innerWidth) * 2 - 1;
+  ndc.y = -(e.clientY / window.innerHeight) * 2 + 1;
+}
+
+function pickAgent(e) {
+  updateNDC(e);
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(HIT_PROXIES, false);
+  if (!hits.length) return null;
+  const id = hits[0].object.userData.agentId;
+  return AGENTS.find((a) => a.cfg.id === id) || null;
+}
+
+window.addEventListener('pointermove', (e) => {
+  if (dragAgent) {
+    const distPx = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+    if (distPx > 6) didDrag = true;
+    updateNDC(e);
+    raycaster.setFromCamera(ndc, camera);
+    if (raycaster.ray.intersectPlane(dragPlane, planeHit)) {
+      const b = getWorldBounds(0.8 * petScale, 0.8 * petScale);
+      dragAgent.mover.position.x = THREE.MathUtils.clamp(planeHit.x + dragOffset.x, b.minX, b.maxX);
+      dragAgent.mover.position.y = THREE.MathUtils.clamp(planeHit.y + dragOffset.y, b.minY, b.maxY);
+      dragAgent.target.copy(dragAgent.mover.position);
+    }
+    setIgnoreMouse(false);
+    document.body.style.cursor = 'grabbing';
+    return;
+  }
+
+  if (isOverChatBox(e)) {
+    setIgnoreMouse(false);
+    document.body.style.cursor = 'default';
+    return;
+  }
+
+  hoveredAgent = pickAgent(e);
+  if (hoveredAgent) {
+    setIgnoreMouse(false);
+    document.body.style.cursor = 'grab';
+  } else {
+    setIgnoreMouse(true);
+    document.body.style.cursor = 'default';
+  }
+});
+
+window.addEventListener('pointerdown', (e) => {
+  if (isOverChatBox(e)) return;
+  if (e.button === 2) {
+    const hit = pickAgent(e);
+    if (hit) hit.greetBossOnCall();
+    return;
+  }
+  if (e.button !== 0) return;
+  const hit = pickAgent(e);
+  if (!hit) return;
+  dragAgent = hit;
+  didDrag = false;
+  pointerDownPos = { x: e.clientX, y: e.clientY };
+  updateNDC(e);
+  raycaster.setFromCamera(ndc, camera);
+  if (raycaster.ray.intersectPlane(dragPlane, planeHit)) {
+    dragOffset.copy(hit.mover.position).sub(planeHit);
+    dragOffset.z = 0;
+  }
+  hit.state = 'drag';
+  hit.vel.set(0, 0, 0);
+  setIgnoreMouse(false);
+  document.body.style.cursor = 'grabbing';
+});
+
+window.addEventListener('contextmenu', (e) => {
+  if (pickAgent(e)) e.preventDefault();
+});
+
+window.addEventListener('pointerup', () => {
+  if (!dragAgent) return;
+  const released = dragAgent;
+  dragAgent = null;
+  document.body.style.cursor = hoveredAgent ? 'grab' : 'default';
+  if (!didDrag) {
+    released.state = roamingMode ? 'idle' : 'home';
+    released.greetBossOnCall();
+  } else {
+    released.state = roamingMode ? 'idle' : 'home';
+    released.timer = 2.0;
+  }
+});
+
+window.addEventListener('dblclick', (e) => {
+  if (pickAgent(e)) triggerGatherAndGreet();
+});
+
+window.addEventListener('blur', () => {
+  if (!dragAgent && !chatOpen && !isRecording) setIgnoreMouse(true);
+});
+
+// --- Electron Tray & Global Hotkey IPC Commands ---
+if (petBridge?.onCommand) {
+  petBridge.onCommand((cmd) => {
+    if (cmd && typeof cmd === 'object' && cmd.type === 'layout') {
+      const pct = Math.round(THREE.MathUtils.clamp(cmd.primaryCenterFrac, 0.15, 0.85) * 1000) / 10;
+      chatBox.style.left = `${pct}%`;
+      if (typeof cmd.primaryRightFrac === 'number') {
+        primaryRightFrac = cmd.primaryRightFrac;
+        for (const a of AGENTS) {
+          if (a.state === 'home') {
+            a.mover.position.copy(getHomePosition(a.cfg.id));
+            a.target.copy(a.mover.position);
+          }
+        }
+      }
+      return;
+    }
+    if (cmd && typeof cmd === 'object' && cmd.type === 'health-alert') {
+      const walle = getAgent('walle');
+      if (walle && walle.loaded) {
+        walle.playClip('Wave', { oneshot: true });
+        walle.say(cmd.text, 7.0, { speak: true, alert: true });
+      }
+      return;
+    }
+    if (cmd === 'check-health') {
+      handleUserMessage('kiểm tra máy');
+      return;
+    }
+    if (cmd === 'start-roam') startRoaming({ manual: true });
+    else if (cmd === 'go-home') goHome();
+    else if (cmd === 'gather') triggerGatherAndGreet();
+    else if (cmd === 'wave-all') triggerWaveAll();
+    else if (cmd === 'open-chat') openChat();
+    else if (cmd === 'start-voice') startVoiceListening();
+    else if (cmd === 'toggle-sound') {
+      soundEnabled = !soundEnabled;
+      chatSoundBtn.textContent = soundEnabled ? '🔊' : '🔇';
+    } else if (cmd === 'scale-up') setPetScale(petScale + 0.15);
+    else if (cmd === 'scale-down') setPetScale(petScale - 0.15);
+  });
+}
+
+// --- Hard Collision & Separation Solver ---
+function resolveCollisions() {
+  if (AGENTS.length < 2) return;
+  const a = AGENTS[0];
+  const b = AGENTS[1];
+  if (!a.loaded || !b.loaded) return;
+
+  const dx = b.mover.position.x - a.mover.position.x;
+  const dy = b.mover.position.y - a.mover.position.y;
+  const dist = Math.hypot(dx, dy);
+  const minDist = 2.4 * petScale;
+
+  if (dist < minDist) {
+    const nx = dist > 0.001 ? dx / dist : 0;
+    const ny = dist > 0.001 ? dy / dist : 1;
+    const overlap = minDist - dist;
+    const bounds = getWorldBounds(0.8 * petScale, 0.8 * petScale);
+
+    if (dragAgent === a) {
+      b.mover.position.x = THREE.MathUtils.clamp(b.mover.position.x + nx * overlap, bounds.minX, bounds.maxX);
+      b.mover.position.y = THREE.MathUtils.clamp(b.mover.position.y + ny * overlap, bounds.minY, bounds.maxY);
+    } else if (dragAgent === b) {
+      a.mover.position.x = THREE.MathUtils.clamp(a.mover.position.x - nx * overlap, bounds.minX, bounds.maxX);
+      a.mover.position.y = THREE.MathUtils.clamp(a.mover.position.y - ny * overlap, bounds.minY, bounds.maxY);
+    } else {
+      a.mover.position.x = THREE.MathUtils.clamp(a.mover.position.x - nx * overlap * 0.5, bounds.minX, bounds.maxX);
+      a.mover.position.y = THREE.MathUtils.clamp(a.mover.position.y - ny * overlap * 0.5, bounds.minY, bounds.maxY);
+      b.mover.position.x = THREE.MathUtils.clamp(b.mover.position.x + nx * overlap * 0.5, bounds.minX, bounds.maxX);
+      b.mover.position.y = THREE.MathUtils.clamp(b.mover.position.y + ny * overlap * 0.5, bounds.minY, bounds.maxY);
+    }
+  }
+}
+
+// --- Animation & Schedule Loop ---
+const clock = new THREE.Clock();
+const tmpVec = new THREE.Vector3();
+const projVec = new THREE.Vector3();
+
+function updateBubble(agent, nowSec) {
+  const el = agent.cfg.bubbleEl;
+  if (nowSec > agent.bubbleUntil) {
+    el.classList.remove('show');
+    return;
+  }
+  projVec.set(
+    agent.mover.position.x,
+    agent.mover.position.y + agent.cfg.height * petScale + 0.28,
+    agent.mover.position.z
+  );
+  projVec.project(camera);
+  const sx = THREE.MathUtils.clamp((projVec.x * 0.5 + 0.5) * window.innerWidth, 135, window.innerWidth - 135);
+  const sy = THREE.MathUtils.clamp((-projVec.y * 0.5 + 0.5) * window.innerHeight, 62, window.innerHeight - 30);
+  el.style.left = `${sx}px`;
+  el.style.top = `${sy}px`;
+}
+
+function tick() {
+  requestAnimationFrame(tick);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const nowSec = performance.now() / 1000;
+
+  // 15-minute automatic roam schedule
+  if (AGENTS.every((a) => a.loaded) && !dragAgent) {
+    if (!roamingMode) {
+      nextAutoRoamIn -= dt;
+      if (nextAutoRoamIn <= 0) startRoaming({ manual: false });
+    } else {
+      roamDialogueCooldown -= dt;
+      // Only chat with each other when roaming AND meeting close by!
+      if (roamDialogueCooldown <= 0 && AGENTS.length >= 2) {
+        const d = AGENTS[0].mover.position.distanceTo(AGENTS[1].mover.position);
+        if (d < 4.2 * petScale) {
+          roamDialogueCooldown = 20 + Math.random() * 10;
+          runDialogue(pickNextDialogue(), { speak: true });
+        }
+      }
+      if (!manualRoam) {
+        roamRemaining -= dt;
+        if (roamRemaining <= 0) goHome();
+      }
+    }
+  }
+
+  for (const agent of AGENTS) {
+    if (agent.mixer) agent.mixer.update(dt);
+    if (!agent.loaded) continue;
+
+    let desiredYaw = 0;
+
+    if (agent.state === 'drag') {
+      desiredYaw = 0;
+      agent.visual.rotation.z += (0 - agent.visual.rotation.z) * Math.min(1, dt * 10);
+      agent.visual.rotation.x += (0 - agent.visual.rotation.x) * Math.min(1, dt * 10);
+    } else if (agent.state === 'home') {
+      // Parked at fixed top-right corner, lively subtle in-place activity
+      agent.vel.set(0, 0, 0);
+      desiredYaw = -0.18; // gently angled toward the center of the screen
+      const restY = agent.cfg.id === 'eve' ? 0.09 + Math.sin(nowSec * 2.4) * 0.065 : 0;
+      agent.visual.position.y = THREE.MathUtils.lerp(agent.visual.position.y, restY, Math.min(1, dt * 6));
+      agent.visual.rotation.z = THREE.MathUtils.lerp(agent.visual.rotation.z, 0, Math.min(1, dt * 6));
+      agent.visual.rotation.x = THREE.MathUtils.lerp(agent.visual.rotation.x, 0, Math.min(1, dt * 6));
+
+      agent.homeActionTimer -= dt;
+      if (agent.homeActionTimer <= 0) {
+        agent.homeActionTimer = 9 + Math.random() * 10;
+        const subtle = agent.cfg.id === 'eve' ? ['EveBlink', 'EveLook'] : ['Wave'];
+        const pick = subtle[Math.floor(Math.random() * subtle.length)];
+        if (agent.actions[pick]) agent.playClip(pick, { oneshot: true });
+      }
+    } else if (agent.state === 'move' || agent.state === 'greet' || agent.state === 'return') {
+      tmpVec.subVectors(agent.target, agent.mover.position);
+      tmpVec.z = 0;
+      const dist = tmpVec.length();
+
+      if (dist < 0.22) {
+        agent.vel.multiplyScalar(0.75);
+        if (agent.state === 'return') {
+          agent.mover.position.copy(agent.target);
+          agent.state = 'home';
+        } else if (agent.state === 'greet') {
+          agent.state = 'idle';
+          agent.timer = 6.0;
+          if (!greetSpoken) {
+            greetSpoken = true;
+            runDialogue(pickNextDialogue(), { speak: true });
+          }
+        } else {
+          agent.state = 'idle';
+          agent.timer = 1.8 + Math.random() * 3.0;
+        }
+      } else {
+        tmpVec.normalize();
+
+        for (const other of AGENTS) {
+          if (other === agent || !other.loaded) continue;
+          const ox = agent.mover.position.x - other.mover.position.x;
+          const oy = agent.mover.position.y - other.mover.position.y;
+          const od = Math.hypot(ox, oy);
+          const avoidRadius = 3.1 * petScale;
+          if (od > 0.001 && od < avoidRadius) {
+            const strength = (avoidRadius - od) / avoidRadius;
+            tmpVec.x += (ox / od) * strength * 1.5 - (oy / od) * strength * 0.85;
+            tmpVec.y += (oy / od) * strength * 1.5 + (ox / od) * strength * 0.85;
+            tmpVec.normalize();
+          }
+        }
+
+        const speed = agent.cfg.speed * (dist < 1.2 ? Math.max(0.45, dist / 1.2) : 1.0);
+        agent.vel.lerp(tmpVec.multiplyScalar(speed), Math.min(1, dt * 4.5));
+        agent.mover.position.x += agent.vel.x * dt;
+        agent.mover.position.y += agent.vel.y * dt;
+
+        desiredYaw = THREE.MathUtils.clamp(agent.vel.x * 0.48, -0.95, 0.95);
+      }
+
+      if (agent.cfg.id === 'walle') {
+        const speedMag = agent.vel.length();
+        agent.visual.position.y = Math.abs(Math.sin(nowSec * 14)) * 0.032 * Math.min(1, speedMag);
+        agent.visual.rotation.z = THREE.MathUtils.lerp(
+          agent.visual.rotation.z,
+          THREE.MathUtils.clamp(-agent.vel.x * 0.045, -0.14, 0.14),
+          Math.min(1, dt * 8)
+        );
+        agent.visual.rotation.x = THREE.MathUtils.lerp(
+          agent.visual.rotation.x,
+          THREE.MathUtils.clamp(-agent.vel.y * 0.04, -0.12, 0.12),
+          Math.min(1, dt * 8)
+        );
+      } else {
+        agent.visual.position.y = 0.1 + Math.sin(nowSec * 2.6) * 0.08;
+        agent.visual.rotation.z = THREE.MathUtils.lerp(
+          agent.visual.rotation.z,
+          THREE.MathUtils.clamp(-agent.vel.x * 0.11, -0.32, 0.32),
+          Math.min(1, dt * 6)
+        );
+        agent.visual.rotation.x = THREE.MathUtils.lerp(
+          agent.visual.rotation.x,
+          THREE.MathUtils.clamp(-agent.vel.y * 0.07, -0.22, 0.22),
+          Math.min(1, dt * 6)
+        );
+      }
+    } else {
+      // Idle while roaming
+      agent.vel.multiplyScalar(0.85);
+      const other = AGENTS.find((o) => o !== agent && o.loaded);
+      if (other) {
+        const dx = other.mover.position.x - agent.mover.position.x;
+        const dy = other.mover.position.y - agent.mover.position.y;
+        if (Math.hypot(dx, dy) < 4.5 * petScale) {
+          desiredYaw = THREE.MathUtils.clamp(dx * 0.32, -0.75, 0.75);
+        }
+      }
+
+      const restY = agent.cfg.id === 'eve' ? 0.1 + Math.sin(nowSec * 2.4) * 0.07 : 0;
+      agent.visual.position.y = THREE.MathUtils.lerp(agent.visual.position.y, restY, Math.min(1, dt * 6));
+      agent.visual.rotation.z = THREE.MathUtils.lerp(agent.visual.rotation.z, 0, Math.min(1, dt * 6));
+      agent.visual.rotation.x = THREE.MathUtils.lerp(agent.visual.rotation.x, 0, Math.min(1, dt * 6));
+
+      if (roamingMode) {
+        agent.timer -= dt;
+        if (agent.timer <= 0) agent.pickRandomTarget();
+      } else {
+        agent.state = 'home';
+      }
+    }
+
+    agent.yaw = THREE.MathUtils.lerp(agent.yaw, desiredYaw, Math.min(1, dt * 5.5));
+    agent.mover.rotation.y = agent.yaw;
+  }
+
+  resolveCollisions();
+
+  for (const agent of AGENTS) {
+    if (agent.loaded) updateBubble(agent, nowSec);
+  }
+
+  renderer.render(scene, camera);
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  for (const a of AGENTS) {
+    if (a.state === 'home') a.mover.position.copy(getHomePosition(a.cfg.id));
+  }
+});
+
+window.__pet = {
+  get agents() { return AGENTS; },
+  get roaming() { return roamingMode; },
+  get scale() { return petScale; },
+  startRoaming,
+  goHome,
+  gather: triggerGatherAndGreet,
+  waveAll: triggerWaveAll,
+  openChat,
+  closeChat,
+  startVoiceListening,
+  setScale: setPetScale,
+};
+
+tick();
+initCharacters().catch((err) => {
+  statusEl.textContent = 'Lỗi tải model: ' + (err?.message || err);
+  statusEl.classList.remove('hide');
+});
+</script>
+</body>
+</html>

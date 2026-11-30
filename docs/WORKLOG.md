@@ -1,4 +1,4 @@
-﻿# Nhật ký giao việc & kiểm tra
+# Nhật ký giao việc & kiểm tra
 
 > Não: **Cline** · Worker: **Codex CLI 0.172.0** (`gpt-6.1-sol`, reasoning xhigh, sandbox workspace-write)
 > Mọi mốc thời gian theo giờ máy (2026-11-28). Trạng thái task chỉ đóng khi `npm run check` xanh.
