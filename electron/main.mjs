@@ -217,6 +217,10 @@ function rebuildTrayMenu() {
         },
         { type: 'separator' },
         {
+          label: '🔌 Kiểm tra kết nối AI ngay',
+          click: () => sendCommand('check-ai'),
+        },
+        {
           label: '🔑 Mở file cấu hình AI / Gemini Key (config.json)',
           click: () => {
             if (!fs.existsSync(getConfigPath())) saveUserConfig();
@@ -394,6 +398,30 @@ ipcMain.handle('pet:tts', async (_event, { text }) => {
   } catch {
     return null;
   }
+});
+
+ipcMain.handle('pet:ai-status', async () => {
+  loadUserConfig();
+  const baseUrl = (userConfig.lmStudioUrl || 'http://127.0.0.1:1234').replace(/\/+$/, '');
+  let lmModel = null;
+  try {
+    const mc = new AbortController();
+    const mt = setTimeout(() => mc.abort(), 1400);
+    const mr = await fetch(`${baseUrl}/v1/models`, { signal: mc.signal });
+    clearTimeout(mt);
+    if (mr.ok) {
+      const mj = await mr.json();
+      lmModel = mj?.data?.[0]?.id || 'LM Studio';
+    }
+  } catch { /* LM Studio server not running */ }
+  const hasGemini = Boolean((userConfig.geminiApiKey || process.env.GEMINI_API_KEY || '').trim());
+  return {
+    mode: userConfig.aiMode || 'auto',
+    lmStudio: Boolean(lmModel),
+    lmModel,
+    gemini: hasGemini,
+    geminiModel: userConfig.geminiModel || 'gemini-2.5-flash-lite',
+  };
 });
 
 // --- Vietnamese Speech-to-Text via local Python SpeechRecognition ---

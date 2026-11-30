@@ -16,4 +16,7 @@ contextBridge.exposeInMainWorld('desktopPet', {
   runAction(action) {
     return ipcRenderer.invoke('pet:action', action);
   },
+  aiStatus() {
+    return ipcRenderer.invoke('pet:ai-status');
+  },
 });
