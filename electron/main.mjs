@@ -740,7 +740,8 @@ function buildAgentSystemPrompt(extraContext = '') {
     '4. Luôn trả về đúng 1 JSON duy nhất (không markdown):',
     '{"who":"eve"|"walle","reply":"câu trả lời tiếng Việt thông minh, tự nhiên, gọi người dùng là Sếp","action":null|{...}}',
     'Action chỉ dùng khi Sếp thực sự cần thao tác trên máy/trình duyệt (hỏi đáp kiến thức thì để action:null):',
-    '- {"type":"open-url","url":"https://..."} (chỉ khi Sếp muốn MỞ YouTube/nhạc/trang web cụ thể)',
+    '- {"type":"play-youtube","query":"tên bài hát hoặc thể loại nhạc"} (tự phát ngay video YouTube đầu tiên khi Sếp muốn nghe nhạc/xem video)',
+    '- {"type":"open-url","url":"https://..."} (chỉ khi Sếp muốn MỞ một trang web cụ thể)',
     '- {"type":"media-key","key":"play-pause"|"next"|"prev"|"vol-up"|"vol-down"|"mute"}',
     '- {"type":"weather","place":"tên thành phố hoặc rỗng"}',
     '- {"type":"sys-info"} (khi Sếp hỏi máy chậm, RAM, CPU, pin, ổ đĩa)',
@@ -959,6 +960,34 @@ ipcMain.handle('pet:action', async (_event, action) => {
     if (!/^https?:\/\//i.test(raw)) return { ok: false, message: 'URL không hợp lệ.' };
     await shell.openExternal(raw);
     return { ok: true };
+  }
+
+  // EVE: Auto-play the top matching YouTube video immediately (not just the search list!)
+  if (action.type === 'play-youtube') {
+    const q = String(action.query || 'nhạc chill thư giãn').trim();
+    const searchUrl = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q);
+    let targetUrl = searchUrl;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4500);
+      const r = await fetch(searchUrl, {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          'Accept-Language': 'vi-VN,vi;q=0.9,en;q=0.8',
+        },
+      });
+      clearTimeout(timer);
+      if (r.ok) {
+        const html = await r.text();
+        const m = html.match(/"videoId":"([a-zA-Z0-9_-]{11})"/);
+        if (m && m[1]) {
+          targetUrl = `https://www.youtube.com/watch?v=${m[1]}`;
+        }
+      }
+    } catch { /* fallback to searchUrl */ }
+    await shell.openExternal(targetUrl);
+    return { ok: true, url: targetUrl, autoPlayed: targetUrl.includes('/watch?v=') };
   }
 
   // WALL·E: Local folders

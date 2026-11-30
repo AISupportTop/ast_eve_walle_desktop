@@ -1039,16 +1039,22 @@ async function handleUserMessage(text) {
     return;
   }
 
-  // Direct Music / YouTube command (e.g. "mở nhạc đi", "nghe nhạc lofi", "mở youtube")
-  const directYt = raw.match(/^(?:eve\s+(?:ơi\s+)?)?(?:mở\s+youtube|youtube|mở\s+nhạc|nghe\s+nhạc|phát\s+nhạc|bật\s+nhạc|xem\s+video)(?:\s+(.*))?$/i);
+  // Direct Music / YouTube command (e.g. "mở nhạc vui vui", "nghe nhạc lofi", "mở youtube")
+  const directYt = raw.match(/^(?:(?:nói|bảo|nhờ|cho\s+anh|cho\s+tôi)\s+)?(?:eve\s+(?:ơi\s+)?)?(?:mở\s+youtube|youtube|mở\s+nhạc|nghe\s+nhạc|phát\s+nhạc|bật\s+nhạc|xem\s+video)(?:\s+(.*))?$/i);
   if (directYt) {
-    let kw = (directYt[1] || '').replace(/^(đi|nhé|nha|giúp|cho\s+(?:anh|tôi|sếp|mình))\s*/i, '').replace(/\s+(đi|nhé|nha|với)$/i, '').trim();
-    const url = kw
-      ? 'https://www.youtube.com/results?search_query=' + encodeURIComponent(kw)
-      : 'https://www.youtube.com/results?search_query=' + encodeURIComponent('nhạc chill thư giãn');
-    await runPetAction({ type: 'open-url', url });
+    const kw = (directYt[1] || '').replace(/^(đi|nhé|nha|giúp|cho\s+(?:anh|tôi|sếp|mình))\s*/i, '').replace(/\s+(đi|nhé|nha|với)$/i, '').trim();
+    if (!kw && /^mở\s+youtube$|^youtube$/i.test(raw.trim())) {
+      await runPetAction({ type: 'open-url', url: 'https://www.youtube.com' });
+      runDialogue([{ who: 'eve', clip: 'EveWave', text: 'Dạ Sếp, EVE mở YouTube ngay đây!' }], { speak: true });
+      return;
+    }
+    const query = kw ? (/(nhạc|bài|video|lofi|remix|piano)/i.test(kw) ? kw : `nhạc ${kw}`) : 'nhạc chill thư giãn';
+    statusEl.textContent = `🎵 EVE đang tìm và phát "${query}"…`;
+    statusEl.classList.remove('hide');
+    await runPetAction({ type: 'play-youtube', query });
+    statusEl.classList.add('hide');
     runDialogue([
-      { who: 'eve', clip: 'EveWave', text: kw ? `Dạ Sếp, EVE đang mở nhạc "${kw}" trên YouTube ngay đây!` : 'Dạ Sếp, EVE mở nhạc thư giãn trên YouTube ngay đây!' },
+      { who: 'eve', clip: 'EveWave', text: `Dạ Sếp, EVE đang phát "${query}" trên YouTube ngay đây!` },
     ], { speak: true });
     return;
   }
