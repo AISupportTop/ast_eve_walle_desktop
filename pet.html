@@ -224,82 +224,14 @@ const speechQueue = [];
 let speakingNow = false;
 let currentAudio = null;
 
-let currentSource = null;
-
 function stopSpeechQueue() {
   speechQueue.length = 0;
   if (currentAudio) {
     currentAudio.pause();
     currentAudio = null;
   }
-  if (currentSource) {
-    try { currentSource.stop(); } catch { /* ignore */ }
-    currentSource = null;
-  }
   if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   speakingNow = false;
-}
-
-// Time-domain Hann-windowed OLA pitch shifter: lowers WALL·E's pitch to a distinct warm male voice
-// while preserving snappy speaking speed!
-async function playPitchShiftedMale(dataUrl, pitchFactor = 0.77, speedFactor = 1.15) {
-  const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
-  if (!AudioContextCtor) return false;
-  if (!audioCtx) audioCtx = new AudioContextCtor();
-  if (audioCtx.state === 'suspended') await audioCtx.resume();
-
-  const resp = await fetch(dataUrl);
-  const arr = await resp.arrayBuffer();
-  const decoded = await audioCtx.decodeAudioData(arr);
-  const srcData = decoded.getChannelData(0);
-  const sr = decoded.sampleRate;
-
-  // Step 1: OLA time-stretch by (pitchFactor / speedFactor) so when played back at pitchFactor,
-  // final duration is (1 / speedFactor) and final pitch is pitchFactor (deep male!).
-  const stretch = pitchFactor / speedFactor;
-  const winSize = 1024;
-  const hopOut = 256;
-  const hopIn = Math.max(32, Math.round(hopOut / stretch));
-  const outLen = Math.max(winSize, Math.ceil((srcData.length / hopIn) * hopOut) + winSize);
-  const outBuf = audioCtx.createBuffer(1, outLen, sr);
-  const dst = outBuf.getChannelData(0);
-  const norm = new Float32Array(outLen);
-
-  const hann = new Float32Array(winSize);
-  for (let i = 0; i < winSize; i++) hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (winSize - 1)));
-
-  for (let inPos = 0, outPos = 0; inPos + winSize < srcData.length && outPos + winSize < outLen; inPos += hopIn, outPos += hopOut) {
-    for (let i = 0; i < winSize; i++) {
-      const w = hann[i];
-      dst[outPos + i] += srcData[inPos + i] * w;
-      norm[outPos + i] += w;
-    }
-  }
-  for (let i = 0; i < outLen; i++) {
-    if (norm[i] > 1e-4) dst[i] /= norm[i];
-  }
-
-  return new Promise((resolve) => {
-    const src = audioCtx.createBufferSource();
-    src.buffer = outBuf;
-    src.playbackRate.value = pitchFactor;
-
-    // Subtle warm bass boost for a richer male robot tone
-    const bass = audioCtx.createBiquadFilter();
-    bass.type = 'lowshelf';
-    bass.frequency.value = 210;
-    bass.gain.value = 4.0;
-
-    const gain = audioCtx.createGain();
-    gain.gain.value = 0.95;
-
-    src.connect(bass);
-    bass.connect(gain);
-    gain.connect(audioCtx.destination);
-    currentSource = src;
-    src.onended = () => { currentSource = null; resolve(true); };
-    src.start();
-  });
 }
 
 async function pumpSpeechQueue() {
@@ -311,21 +243,23 @@ async function pumpSpeechQueue() {
     playRobotChime(who);
     const dataUrl = petBridge?.tts ? await petBridge.tts(who, clean) : null;
     if (dataUrl && soundEnabled) {
-      if (who === 'walle') {
-        await playPitchShiftedMale(dataUrl, 0.77, 1.15);
-      } else {
-        await new Promise((resolve) => {
-          const audio = new Audio(dataUrl);
-          currentAudio = audio;
-          audio.playbackRate = 1.22;
+      await new Promise((resolve) => {
+        const audio = new Audio(dataUrl);
+        currentAudio = audio;
+        if (who === 'eve') {
+          audio.playbackRate = 1.18;
           audio.preservesPitch = true;
-          audio.volume = 0.92;
-          audio.onended = resolve;
-          audio.onerror = resolve;
-          audio.play().catch(resolve);
-        });
-        currentAudio = null;
-      }
+        } else {
+          // Clean native resampler (zero distortion): warm, lower tone distinct from EVE
+          audio.playbackRate = 0.92;
+          audio.preservesPitch = false;
+        }
+        audio.volume = 0.92;
+        audio.onended = resolve;
+        audio.onerror = resolve;
+        audio.play().catch(resolve);
+      });
+      currentAudio = null;
     } else if (soundEnabled && 'speechSynthesis' in window) {
       await new Promise((resolve) => {
         const utter = new SpeechSynthesisUtterance(clean);
