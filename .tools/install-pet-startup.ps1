@@ -19,6 +19,8 @@ function New-PetShortcut([string]$path) {
   $sc.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command `"Set-Location '$root'; node .tools/run-pet.mjs`""
   $sc.WorkingDirectory = $root
   $sc.WindowStyle = 7
+  $iconPath = Join-Path $root 'assets\icon.ico'
+  if (Test-Path $iconPath) { $sc.IconLocation = $iconPath }
   $sc.Description = 'WALL-E & EVE 3D Desktop Pet Overlay'
   $sc.Save()
 }

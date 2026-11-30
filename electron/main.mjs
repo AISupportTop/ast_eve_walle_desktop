@@ -120,7 +120,12 @@ function ensureOverlayVisible() {
 }
 
 function createTrayIcon() {
-  // 16x16 native bitmap (BGRA on Windows) — dark badge with WALL·E amber + EVE cyan.
+  const pngPath = path.join(ROOT, 'assets', 'icon.png');
+  if (fs.existsSync(pngPath)) {
+    const img = nativeImage.createFromPath(pngPath);
+    if (!img.isEmpty()) return img.resize({ width: 20, height: 20 });
+  }
+  // Fallback 16x16 native bitmap (BGRA on Windows)
   const w = 16;
   const h = 16;
   const buf = Buffer.alloc(w * h * 4);
@@ -296,6 +301,7 @@ function createOverlayWindow() {
     y,
     width,
     height,
+    icon: path.join(ROOT, 'assets', 'icon.ico'),
     show: true,
     transparent: true,
     frame: false,

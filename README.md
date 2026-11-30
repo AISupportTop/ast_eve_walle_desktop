@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/icon.png" alt="WALL-E & EVE AI Icon" width="110" />
+
 # 🤖 WALL·E & EVE — 3D Desktop Pet & AI Assistant
 
 **Trợ lý thú cưng 3D tương tác trực tiếp trên màn hình Desktop Windows 10 / 11 (64-bit)**  
