@@ -1,30 +1,91 @@
-# WALL·E & EVE — 3D Desktop Pet & Assistant (Windows 10 / 11 64-bit)
+<div align="center">
 
-Trợ lý thú cưng 3D **WALL·E & EVE** chạy trực tiếp trên màn hình Desktop Windows (nền trong suốt, luôn nổi, click xuyên qua vùng trống, hỗ trợ đa màn hình, giọng đọc tiếng Việt tự nhiên, ra lệnh bằng giọng nói `Ctrl + Shift + Space`).
+# 🤖 WALL·E & EVE — 3D Desktop Pet & AI Assistant
 
-## Phân vai 2 nhân vật
-- **EVE (Giải trí & Internet):** mở YouTube/nhạc, tìm Google, điều khiển nhạc & âm lượng hệ thống (`qua bài`, `tạm dừng nhạc`, `tăng/giảm âm lượng`), đọc thời tiết thực tế khi bật máy, mở Facebook/TikTok/Spotify/Gmail/web.
-- **WALL·E (Quản gia máy Local):** chủ động giám sát & cảnh báo tình trạng laptop (RAM > 85% kèm tên app nặng nhất, CPU cao, pin yếu/đầy, ổ C/D sắp đầy, uptime), hẹn giờ Pomodoro/nhắc việc, lưu/đọc ghi chú trên Desktop, mở thư mục & ứng dụng Windows.
-- **Tư thế & sinh hoạt:** đứng gọn ở góc trên bên phải màn hình chính (EVE trên, WALL·E dưới); mỗi 15 phút (hoặc bật thủ công từ Tray) tự đi chơi vòng vòng qua cả 2 màn hình và đối thoại vui với nhau.
+**Trợ lý thú cưng 3D tương tác trực tiếp trên màn hình Desktop Windows 10 / 11 (64-bit)**  
+*Nền trong suốt • Click xuyên qua vùng trống • Đa màn hình • Giọng đọc & Ra lệnh tiếng Việt • AI kép (LM Studio + Gemini)*
+
+[![Version](https://img.shields.io/badge/version-v0.2.0-00c8ff?style=for-the-badge)](CHANGELOG.md)
+[![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20(64--bit)-0078D6?style=for-the-badge&logo=windows&logoColor=white)](#cài-đặt-nhanh-windows-10--11-64-bit)
+[![Electron](https://img.shields.io/badge/Electron-45-47848F?style=for-the-badge&logo=electron&logoColor=white)](electron/main.mjs)
+[![Three.js](https://img.shields.io/badge/Three.js-r170-000000?style=for-the-badge&logo=threedotjs&logoColor=white)](pet.html)
+[![AI](https://img.shields.io/badge/AI-LM%20Studio%20%2B%20Gemini-8E75B2?style=for-the-badge)](#cấu-hình-ai-trò-chuyện-tự-nhiên-2-phương-án)
+
+</div>
 
 ---
 
-## Cài đặt trên máy Windows 10 / 11 (64-bit)
+## 🎬 Video & Hình ảnh hoạt động
 
-### Cách 1 — Tải bộ cài `.exe` (khuyên dùng cho người dùng cuối)
-1. Tải file cài đặt `WALL-E & EVE Desktop Pet Setup x.x.x.exe` (hoặc bản Portable `.exe`) trong mục **Releases** của GitHub.
-2. Chạy file `.exe` → xong! App tự khởi động cùng Windows và EVE sẽ chủ động chào Sếp.
+> **Xem video demo EVE & WALL·E hoạt động:** [▶ Mở video `video/WallE-EVE.mp4`](video/WallE-EVE.mp4)
 
-### Cách 2 — Cài từ mã nguồn GitHub (chỉ 1 lệnh)
-Yêu cầu: **Windows 10/11 64-bit**, **Node.js 20+**, (tuỳ chọn **Python 3.10+** nếu muốn ra lệnh bằng micro).
+https://github.com/AISupportTop/ast_eve_walle_desktop/raw/master/video/WallE-EVE.mp4
+
+| Tổng quan 3D | Hệ thống Skin (WALL·E) | Biểu cảm mắt (WALL·E) |
+| :---: | :---: | :---: |
+| ![WALL-E 3D Model](preview-model.png) | ![WALL-E Skins](preview-skins.png) | ![WALL-E Expressions](preview-expressions.png) |
+
+---
+
+## ✨ Tính năng nổi bật
+
+### 1. Trải nghiệm Desktop Pet 3D trong suốt & đa màn hình
+- **Overlay trong suốt toàn màn hình:** hiển thị 3D thời gian thực (Three.js r170) ngay trên nền Desktop và mọi cửa sổ làm việc; **click xuyên qua vùng trống** để bạn làm việc bình thường.
+- **Vị trí gọn gàng:** mặc định **EVE ở trên, WALL·E ở dưới** tại góc trên bên phải màn hình chính, cử động nhẹ tại chỗ không che tầm nhìn.
+- **Đi chơi vòng vòng 15 phút/lần & tránh va chạm:** mỗi 15 phút (hoặc bật/tắt thủ công từ khay hệ thống), hai nhân vật tự đi/bay qua lại giữa **cả 2 màn hình**, né nhau tự nhiên và đối thoại với nhau bằng **12 kịch bản sinh động**.
+- **Tự khởi động cùng Windows:** vừa mở laptop là **EVE chủ động vẫy tay chào Sếp** kèm nhiệt độ/thời tiết thực tế ngoài trời, còn WALL·E báo cáo sẵn sàng trực chiến.
+
+### 2. Phân vai thông minh giữa EVE & WALL·E
+
+| Nhân vật | Vai trò chính | Khả năng tiêu biểu |
+| :--- | :--- | :--- |
+| **🤍 EVE** *(Giọng nữ nhanh, trong trẻo)* | **Giải trí & Internet** | Mở YouTube / tìm nhạc, tra Google, đọc thời tiết thực tế, mở Facebook / TikTok / Spotify / Netflix / Gmail / ChatGPT / URL bất kỳ, **điều khiển nhạc & âm lượng Windows** (`qua bài`, `tạm dừng nhạc`, `tăng/giảm âm lượng`). |
+| **💛 WALL·E** *(Giọng nam trầm ấm)* | **Quản gia Local & Hiệu suất máy** | **Chủ động giám sát & cảnh báo laptop** (RAM ≥ 85% kèm top app ngốn RAM nhất, CPU cao kéo dài, pin yếu ≤ 20% / đầy 100%, ổ C/D < 15 GB, uptime ≥ 36 giờ), hẹn giờ **Pomodoro / nhắc việc**, lưu & đọc ghi chú Desktop, mở thư mục & ứng dụng Windows (`Notepad`, `Máy tính`, `Blender`, `Task Manager`, `Snipping Tool`…). |
+
+### 3. Giọng nói & Ra lệnh bằng Voice (`vi-VN`)
+- **Ra lệnh bằng micro mọi lúc:** bấm phím tắt toàn cục **`Ctrl + Shift + Space`** hoặc bấm nút **🎤** trên thanh chat — tự nhận diện tiếng Việt và dừng tự động khi bạn nói xong.
+- **Gọi đúng tên nhân vật:** bấm chuột vào nhân vật hoặc nói `"EVE ơi"` / `"WALL·E ơi"` để nhân vật đó chào Sếp và hỗ trợ đúng chuyên môn.
+- **Giọng đọc tiếng Việt tự nhiên** có hàng đợi phát tuần tự (không chồng tiếng) và bộ nhớ đệm phát mượt.
+
+### 4. AI trò chuyện tự nhiên (2 phương án dự phòng + nhớ ngữ cảnh)
+- **Phương án 1 — LM Studio (Offline, khuyên dùng model nhẹ 1.5B–3B):** tự động phát hiện model đang chạy trên `http://127.0.0.1:1234`.
+- **Phương án 2 — Gemini API (0 MB RAM trên laptop):** dùng `gemini-2.5-flash-lite` cho tốc độ phản hồi cực nhanh.
+- **Chế độ Tự động (`LM Studio → Gemini`)** kèm **đèn trạng thái trực tiếp** trên thanh chat (`🟢 LM: ...` / `🟢 Gemini` / `⚪ AI tắt`) và nhớ 5–6 lượt hội thoại gần nhất.
+
+---
+
+## 🎙️ Các lệnh Voice & Chat thông dụng
+
+| Nói / Gõ | Nhân vật xử lý | Hành động thực tế |
+| :--- | :---: | :--- |
+| `EVE ơi` / `WALL·E ơi` | EVE / WALL·E | Chào Sếp, mở thanh chat & chờ lệnh |
+| `nghe nhạc lofi chill` / `mở youtube` | EVE | Mở YouTube & tìm đúng bài hát |
+| `tạm dừng nhạc` / `qua bài` / `tăng âm lượng` | EVE | Điều khiển media & âm lượng Windows |
+| `tìm <từ khóa>` / `thời tiết Hà Nội` | EVE | Tra Google hoặc đọc nhiệt độ thực tế |
+| `kiểm tra máy` / `tình trạng máy` | WALL·E | Đọc RAM, CPU, pin, ổ C/D, top app nặng & đề xuất |
+| `hẹn 25 phút` / `nhắc tôi sau 10 phút uống nước` | WALL·E | Đếm ngược & gọi to nhắc Sếp khi hết giờ |
+| `ghi chú họp nhóm lúc 9h` / `đọc ghi chú` | WALL·E | Lưu / đọc từ `Desktop\WALL-E-Notes.txt` |
+| `mở downloads` / `mở máy tính` / `mở blender` | WALL·E | Mở thư mục hoặc ứng dụng cục bộ |
+| `đi chơi đi` / `về chỗ` | Cả hai | Bật đi chơi 2 màn hình hoặc quay về góc trên phải |
+
+---
+
+## 🚀 Cài đặt nhanh (Windows 10 / 11 64-bit)
+
+### Cách 1 — Tải bộ cài `.exe` (không cần cài Node.js)
+1. Tải file `WALL-E & EVE Desktop Pet Setup x.x.x.exe` (hoặc bản Portable `.exe`) trong mục **[Releases](https://github.com/AISupportTop/ast_eve_walle_desktop/releases)**.
+2. Chạy file cài đặt → biểu tượng tự xuất hiện trên Desktop và tự khởi động cùng Windows.
+
+### Cách 2 — Cài từ GitHub bằng 1 lệnh (Windows 10/11 64-bit)
+Yêu cầu: **Node.js 20+ (64-bit)** và (tuỳ chọn) **Python 3.10+** để bật nhận diện giọng nói qua micro.
 
 ```powershell
-git clone <LINK_GITHUB_CUA_BAN>
-cd EVE_WALLE
+git clone https://github.com/AISupportTop/ast_eve_walle_desktop.git
+cd ast_eve_walle_desktop
 powershell -ExecutionPolicy Bypass -File .\setup.ps1
 ```
 
-Sau đó bấm đúp icon **`WALL-E & EVE Desktop Pet`** trên Desktop hoặc chạy:
+Sau khi chạy xong, bấm đúp icon **`WALL-E & EVE Desktop Pet`** trên Desktop hoặc chạy:
 
 ```powershell
 npm run pet
@@ -32,31 +93,72 @@ npm run pet
 
 ---
 
-## Bật AI trò chuyện tự nhiên (2 phương án dự phòng)
-Chuột phải icon **WALL·E & EVE** ở khay hệ thống (góc phải Taskbar) → **🤖 Chế độ AI trò chuyện**:
+## 🧠 Cấu hình AI trò chuyện tự nhiên (2 phương án)
 
-1. **Phương án 1 — LM Studio (Offline, khuyên dùng model nhẹ 1.5B–3B):**
-   - Tải `Qwen2.5-1.5B-Instruct` (~1,1 GB) hoặc `Qwen2.5-3B-Instruct` (~2,0 GB) trong LM Studio.
-   - Vào tab **Developer (`>_`)** → bật **Start Server** (`http://127.0.0.1:1234`).
-   - App tự nhận model đang load và nhớ ngữ cảnh 5–6 câu gần nhất.
-2. **Phương án 2 — Gemini API (0 MB RAM trên laptop):**
+Chuột phải vào icon **WALL·E & EVE** ở khay hệ thống (góc phải thanh Taskbar) → **🤖 Chế độ AI trò chuyện**:
+
+1. **LM Studio (Offline, khuyên dùng cho máy 16 GB RAM):**
+   - Tải model nhẹ **`Qwen2.5-1.5B-Instruct`** (~1,1 GB) hoặc **`Qwen2.5-3B-Instruct`** (~2,0 GB).
+   - Mở tab **Developer (`>_`)** → gạt **`Status: Running`** (cổng `1234`).
+   - Mở thanh chat của pet → thấy đèn **`🟢 LM: ...`** là đã kết nối.
+2. **Gemini API (0 MB RAM trên máy):**
    - Chọn **🔑 Mở file cấu hình AI / Gemini Key (`config.json`)** trong menu Tray.
-   - Điền `"geminiApiKey": "AIza..."` (lấy miễn phí tại Google AI Studio) và lưu file.
-   - Ở chế độ **Tự động**, app ưu tiên LM Studio nếu đang mở, nếu không sẽ tự chuyển sang Gemini API!
+   - Điền `"geminiApiKey": "AIza..."` rồi lưu lại (file nằm trong `%APPDATA%`, không nằm trong Git).
 
 ---
 
-## Đóng gói file cài đặt `.exe` cho Windows 10 / 11 (64-bit)
-```powershell
-npm run build:win        # Tạo cả bộ cài NSIS (.exe) và bản Portable (.exe) trong thư mục dist/
-npm run build:portable   # Chỉ tạo 1 file .exe portable chạy ngay
-```
+## 📦 Đóng gói bộ cài Windows 11 (64-bit) & Kiểm tra hệ thống
 
-## Các lệnh kiểm tra dự án
 ```powershell
-npm run check            # 12/12 cổng kiểm tra toàn dự án
+# Đóng gói bộ cài NSIS (.exe) và Portable (.exe) cho Win 10/11 64-bit vào thư mục dist/
+npm run build:win
+npm run build:portable
+
+# Kiểm tra toàn diện dự án
+npm run check            # 12/12 cổng kiểm tra (GLB, anchor, clip, ESM, HTTP smoke)
 npm test                 # Unit test server & clip audit
-npm run audit            # Kiểm tra clip WALL·E
-npm run audit:eve        # Kiểm tra clip EVE
+npm run audit            # Kiểm tra pose nghỉ của clip WALL·E
+npm run audit:eve        # Kiểm tra pose nghỉ của clip EVE
 npm start                # Mở trình xem 3D đầy đủ (viewer.html) tại http://127.0.0.1:8765
 ```
+
+---
+
+## 🗂️ Cấu trúc dự án
+
+```text
+ast_eve_walle_desktop/
+├── electron/
+│   ├── main.mjs          # Tiến trình Electron: overlay trong suốt, Tray, TTS, STT, giám sát máy, Dual AI
+│   └── preload.cjs       # Cầu nối IPC an toàn (contextIsolation)
+├── models/               # Model 3D GLB (wall-e-rigged.glb, eve.glb, ...)
+├── vendor/               # Three.js r170 & addons chạy offline hoàn toàn
+├── video/WallE-EVE.mp4   # Video demo hoạt động của WALL·E & EVE
+├── .tools/               # Script kiểm tra, audit clip, STT Python, tạo shortcut Windows
+├── pet.html              # Cảnh 3D Desktop Pet (2 nhân vật, tránh va chạm, chat/voice UI)
+├── viewer.html           # Trình xem 3D đầy đủ (đổi skin, biểu cảm, kiểm tra clip)
+├── server.js             # HTTP server nội bộ có allowlist & chặn path traversal
+├── setup.ps1             # Script cài đặt 1 lệnh cho Windows 10/11 64-bit
+├── CHANGELOG.md          # Lịch sử phiên bản chi tiết
+└── package.json          # Cấu hình scripts & đóng gói electron-builder x64
+```
+
+---
+
+## 🏷️ Các phiên bản & Lộ trình nâng cấp
+
+Chi tiết đầy đủ xem tại **[CHANGELOG.md](CHANGELOG.md)**.
+
+| Phiên bản | Ngày | Nội dung chính |
+| :--- | :--- | :--- |
+| **`v0.2.0`** *(Hiện tại)* | 2026-12-01 | Desktop Pet Electron trong suốt 2 màn hình, neo góc trên phải (EVE trên, WALL·E dưới), chu kỳ đi chơi 15 phút + 12 kịch bản đối thoại, giọng đọc tiếng Việt + ra lệnh Voice `Ctrl+Shift+Space`, WALL·E giám sát & cảnh báo laptop chủ động, EVE điều khiển nhạc/thời tiết, Dual AI (LM Studio + Gemini có nhớ hội thoại), đóng gói Win 10/11 64-bit (`build:win`) & `setup.ps1`. |
+| **`v0.1.0`** | 2026-11-30 | Trình xem 3D Three.js r170 (`viewer.html`), WALL·E rigged 4 clip + 4 skin + 4 biểu cảm, EVE procedural 4 clip, vá lỗi R01–R08, bộ test `check` 12/12 + unit tests + E2E. |
+| **`v0.3.0`** *(Dự kiến)* | Kế tiếp | Wake-word rảnh tay (`Hey EVE` / `WALL·E ơi`), tự im lặng khi mở game/phim fullscreen, skin & biểu cảm riêng cho EVE, tương tác nhặt vật thể thật trên desktop. |
+
+---
+
+<div align="center">
+
+*Lưu ý bản quyền: Nhân vật WALL·E & EVE thuộc quyền sở hữu trí tuệ của Disney / Pixar. Dự án chỉ phục vụ mục đích học tập và sử dụng cá nhân.*
+
+</div>

@@ -1,9 +1,13 @@
 {
-  "name": "jarvis-wall-e-3d",
-  "version": "0.1.0",
+  "name": "ast-eve-walle-desktop",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "main": "electron/main.mjs",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AISupportTop/ast_eve_walle_desktop.git"
+  },
   "description": "WALL-E & EVE 3D Desktop Pet & Viewer — Three.js + Electron (Windows 10/11 64-bit)",
   "scripts": {
     "start": "node server.js",
