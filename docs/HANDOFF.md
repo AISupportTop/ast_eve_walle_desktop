@@ -1,6 +1,12 @@
 ﻿# Bàn giao phiên — JARVIS / WALL·E 3D
 
-> Cập nhật: 2026-11-28 · Não: **Cline** · Worker: **Codex CLI 0.172.0** (`gpt-6.1-sol`)
+> **Cập nhật 2026-11-30:** đã khảo sát ([SURVEY-2026-11-30.md](SURVEY-2026-11-30.md)) và **vá xong R01–R08**:
+> nút clip EVE + autoplay EVE + chặn race `loadModel` (`viewer.html`), allowlist/chặn traversal (`server.js`),
+> audit `EveBlink` + `translation`/`scale` (`clip-audit.mjs`), E2E bấm nút thật + timeout CDP (`e2e-viewer.mjs`),
+> `PORT` launcher (`desktop.ps1`), ESM downloader (`fetch-models.js`).
+> Đã nghiệm thu: `npm run check` 12/12, `npm test` 2/2, `npm run audit` + `audit:eve` rest-ok, `desktop.test.ps1` PASS, `npm run e2e` PASS.
+>
+> Bàn giao cũ, cập nhật: 2026-11-28 · Não: **Cline** · Worker: **Codex CLI 0.172.0** (`gpt-6.1-sol`)
 > Đọc file này **trước**, chỉ mở `SURVEY.md` / `PLAN.md` / `WORKLOG.md` khi cần chi tiết.
 > Mục đích: phiên sau mở ra là làm tiếp được, không phải khảo sát lại.
 
@@ -28,7 +34,7 @@ Mở như **app desktop** (không tab, không thanh địa chỉ): `npm run desk
 | Skin / biểu cảm / clip procedural | ✅ giữ nguyên (chỉ WALL·E) | 4 skin, 4 biểu cảm, 7 clip procedural |
 | Bộ kiểm tra tự động | ✅ 6 script | `check`, `audit`, `audit:eve`, `e2e`, `inspect`, `tree` |
 | Hạ tầng giao việc Codex | ✅ ổn định | W00–W04 trong `worker/tasks/` |
-| Git | ❌ chưa `git init` | chưa có diff/lịch sử (P3-1) |
+| Git | ✅ đã khởi tạo | nhánh `master`, hai commit; HEAD `06a0e1f` (xác minh 2026-11-30) |
 | AI/giọng nói/agent-state | ❌ chưa làm | chỉ là thiết kế trong `ANIMATION-SPEC.md` |
 
 **Dễ nhầm:** thư mục `EVE\` từng tồn tại nhưng chỉ chứa `wall-e-sketchfab.glb` = con trỏ Git-LFS
@@ -131,7 +137,7 @@ npm run audit:eve      # one-shot phải rest-ok
 
 | # | Việc | Cách làm | Cổng nghiệm thu |
 |---|---|---|---|
-| A1 | **P3-1** `git init` + `.gitignore` + commit đầu | `git init; git add -A; git commit -m "baseline"` — nhớ ignore `worker/logs`, `worker/out`, `.blender/*.txt` | `git log --oneline` có 1 commit; từ nay review diff worker được |
+| A1 | **P3-1** Git ✅ đã xong | `.gitignore` và hai commit ngày 2026-11-28 đã có | xác minh lại bằng `git log` / `git status` ngày 2026-11-30 |
 | A2 | ~~**P1-8** `Wave` nâng tay ngang mặt~~ ✅ **đã xong 12:05** | đo bằng `.tools/wave-probe.py`: xoay quanh X đưa tay **về phía camera** (tip y=−2,24 ở tầm mặt); thêm Y +0,52…+0,98 → tip x≈2,0–2,7, vẫn cao ngang đầu | `runtime-wave.png` tay nâng **sang phải**, không cắt mặt; `npm run audit` rest-ok |
 | A3 | ~~**P2-8** hai mảnh nâu lơ lửng~~ ✅ **đã xong 11:40** | không phải `back_low`: 2 **mí mắt** của `ensureLids()` đặt bằng `eye.centers` (hệ toạ độ khác) → lơ lửng 2,3 m sau đầu | `npm run e2e -- --audit` → mí nằm đúng trên mắt |
 | A4 | **P2-1** `wall-e-b.glb` 8,5 MB rác | chuyển sang `worker/backup/junk/` rồi bỏ nút "Model Keys" khỏi UI | `npm run check` vẫn 12/12 |

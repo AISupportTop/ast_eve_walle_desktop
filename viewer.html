@@ -242,6 +242,28 @@ let activeChar = 'walle';
 let BAKED_CLIPS = CHARACTERS[activeChar].clips;
 let mixer = null, actions = Object.create(null), current = null, activeBakedName = null;
 let animOn = true, autoRotate = false;
+let modelLoadId = 0;
+let pendingModelLoads = 0;
+
+function disposeModel(root, extraMaterials = []) {
+  const geometries = new Set();
+  const materials = new Set(extraMaterials);
+  const textures = new Set();
+  root?.traverse((o) => {
+    if (o.geometry) geometries.add(o.geometry);
+    if (o.material) {
+      for (const material of Array.isArray(o.material) ? o.material : [o.material]) materials.add(material);
+    }
+  });
+  for (const material of materials) {
+    for (const value of Object.values(material)) if (value?.isTexture) textures.add(value);
+    material.dispose();
+  }
+  // Grime textures belong to the viewer cache and are shared across model loads.
+  const sharedTextures = new Set(grimeCache.values());
+  for (const texture of textures) if (!sharedTextures.has(texture)) texture.dispose();
+  for (const geometry of geometries) geometry.dispose();
+}
 
 function clearCurrent() {
   if (mixer) {
@@ -252,26 +274,15 @@ function clearCurrent() {
   actions = Object.create(null);
   activeBakedName = null;
   $('mPlaying').textContent = '—';
+  clearProps();
+  clearExpr();
   if (current) {
     scene.remove(current);
-    current.traverse((o) => {
-      if (o.geometry) o.geometry.dispose();
-      if (o.material) {
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of mats) {
-          for (const k of Object.keys(m)) {
-            const v = m[k];
-            if (v && v.isTexture) v.dispose();
-          }
-          m.dispose();
-        }
-      }
-    });
+    disposeModel(current, [...baseColors.keys(), ...partMeshes.map((p) => p.skinMat).filter(Boolean)]);
     current = null;
   }
   baseColors.clear();
   partMeshes.length = 0;
-  clearExpr();
 }
 
 function fitObject(root, targetHeight = 2.6) {
@@ -294,18 +305,35 @@ function fitObject(root, targetHeight = 2.6) {
 }
 
 function loadModel(url, label, charKey = activeChar) {
+  const loadId = ++modelLoadId;
+  stopAutoPlay();
+  $('err').textContent = '';
+  $('err').classList.remove('show');
   $('loading').classList.remove('hide');
   clearCurrent();
+  $('mName').textContent = '—';
+  $('mTris').textContent = '—';
+  $('mClip').textContent = '—';
+  $('bakedBar').style.display = 'none';
+  document.querySelectorAll('#bakedBar button').forEach((button) => { button.disabled = true; });
   activeChar = charKey;
   BAKED_CLIPS = CHARACTERS[charKey].clips;
   applyCharUI(charKey);
+  pendingModelLoads++;
   loader.load(url, (gltf) => {
+    pendingModelLoads--;
+    if (loadId !== modelLoadId) {
+      disposeModel(gltf.scene);
+      return;
+    }
     const cfg = CHARACTERS[charKey];
     if (cfg.fallback && url === cfg.model && !gltf.animations.length) {
+      disposeModel(gltf.scene);
       loadModel(cfg.fallback.url, cfg.fallback.label, charKey);
       return;
     }
     const root = gltf.scene;
+    root.userData.jarvisModel = true;
     root.traverse((o) => {
       if (o.isMesh) {
         o.castShadow = true;
@@ -332,7 +360,7 @@ function loadModel(url, label, charKey = activeChar) {
       mixer.addEventListener('finished', (event) => {
         const finishedName = event.action.getClip().name;
         if (activeBakedName === finishedName && finishedName !== loopClip && actions[loopClip]) {
-          playBaked(loopClip);
+          playBaked(loopClip, { manual: false });
         }
       });
       for (const clip of gltf.animations) {
@@ -374,9 +402,9 @@ function loadModel(url, label, charKey = activeChar) {
       btn.classList.toggle('on', name === BAKED_CLIPS[0].name && !!actions[name]);
     }
     captureBase();
-    setClip('idle');
+    setClip('idle', { manual: false });
     const firstClip = BAKED_CLIPS.find(({ name }) => actions[name]);
-    if (firstClip) playBaked(firstClip.name);
+    if (firstClip) playBaked(firstClip.name, { manual: false });
 
     // frame the model above the control dock (a little margin so the head is not clipped;
     // narrow windows pull the camera back)
@@ -387,6 +415,8 @@ function loadModel(url, label, charKey = activeChar) {
     controls.update();
     $('loading').classList.add('hide');
   }, undefined, (e) => {
+    pendingModelLoads--;
+    if (loadId !== modelLoadId) return;
     $('loading').classList.add('hide');
     const cfg = CHARACTERS[charKey];
     if (cfg.fallback && url === cfg.model) {
@@ -700,8 +730,15 @@ const CLIPS = {
 let activeClip = 'idle';
 let autoPlay = false;
 let autoTimer = 7;
+let autoBakedIndex = 0;
 
-function setClip(id) {
+function stopAutoPlay() {
+  autoPlay = false;
+  $('bAnim').classList.remove('on');
+}
+
+function setClip(id, { manual = true } = {}) {
+  if (manual) stopAutoPlay();
   if (mixer) mixer.stopAllAction();
   activeBakedName = null;
   $('mPlaying').textContent = '—';
@@ -736,9 +773,10 @@ function applyAnim(name, rot) {
   };
 });
 
-function playBaked(name) {
+function playBaked(name, { manual = true } = {}) {
   const next = actions[name];
   if (!mixer || !next) return;
+  if (manual) stopAutoPlay();
 
   const previous = activeBakedName ? actions[activeBakedName] : null;
   for (const action of Object.values(actions)) {
@@ -755,12 +793,6 @@ function playBaked(name) {
   } else {
     next.fadeIn(0.25);
   }
-  // a manual clip choice wins over the procedural auto-cycle
-  if (autoPlay) {
-    autoPlay = false;
-    $('bAnim').classList.remove('on');
-  }
-
   activeBakedName = name;
   $('mPlaying').textContent = name;
   document.querySelectorAll('.bar button[id^="c"]').forEach((b) => b.classList.remove('on'));
@@ -769,13 +801,17 @@ function playBaked(name) {
   }
 }
 
-for (const { name, button } of BAKED_CLIPS) {
-  $(button).onclick = () => playBaked(name);
+for (const button of document.querySelectorAll('#bakedBar button')) {
+  button.onclick = () => {
+    const clip = BAKED_CLIPS.find((candidate) => candidate.button === button.id);
+    if (clip) playBaked(clip.name);
+  };
 }
 
 $('bAnim').onclick = () => {
   autoPlay = !autoPlay;
   $('bAnim').classList.toggle('on', autoPlay);
+  autoBakedIndex = Math.max(0, BAKED_CLIPS.findIndex((clip) => clip.name === activeBakedName));
   autoTimer = 0.2;
 };
 $('bRotate').onclick = () => {
@@ -811,12 +847,15 @@ function tick() {
       if (activeChar === 'eve') {
         // EVE has no procedural rig — cycle its baked clips instead
         const names = BAKED_CLIPS.map((c) => c.name).filter((n) => actions[n]);
-        if (names.length) playBaked(names[(names.indexOf(activeBakedName) + 1) % names.length]);
+        if (names.length) {
+          autoBakedIndex = (autoBakedIndex + 1) % names.length;
+          playBaked(names[autoBakedIndex], { manual: false });
+        }
         autoTimer = 4.2;
       } else {
         const ids = Object.keys(CLIPS);
         const i = (ids.indexOf(activeClip) + 1) % ids.length;
-        setClip(ids[i]);
+        setClip(ids[i], { manual: false });
         autoTimer = 7;
       }
     }
@@ -873,6 +912,8 @@ setChar(startChar);
 // Debug/automation hook: lets headless checks inspect the live scene and drive the clips.
 window.__jarvis = {
   get root() { return current; },
+  get pendingModelLoads() { return pendingModelLoads; },
+  get modelCount() { return scene.children.filter((o) => o.userData.jarvisModel).length; },
   get mixer() { return mixer; },
   get baked() { return activeBakedName; },
   get char() { return activeChar; },

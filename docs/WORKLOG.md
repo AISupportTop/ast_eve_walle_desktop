@@ -402,6 +402,29 @@ Lưu ý cho phiên sau: trên máy này E2E cần `--timeout 150000` — GLB 16 
      thất bại thật, fallback làm đúng việc của nó). Load lại là hết — xem `HANDOFF.md` §6 bẫy 16.
    - `docs/HANDOFF.md` là nguồn chân lý; `SURVEY.md` chỉ còn giá trị lịch sử (đã ghi chú đầu file).
 
+---
+
+## Phiên 2026-11-30 — Khảo sát lại & vá R01–R08
+
+- **Khảo sát:** lập `docs/SURVEY-2026-11-30.md` (10 phát hiện R01–R10).
+- **Đã sửa (R01–R08):**
+  - `viewer.html`: tra `BAKED_CLIPS` động theo nhân vật hiện tại trên `#bakedBar button` (R01); tách `{ manual }` cho `playBaked`/`setClip` để chế độ "Biểu diễn" EVE không tự tắt (R02); thêm `modelLoadId`/`pendingModelLoads`/`disposeModel` chặn callback cũ ghi đè state (R06).
+  - `.tools/e2e-viewer.mjs`: bấm nút thật cho WALL·E và EVE, kiểm tra autoplay EVE, thêm timeout CDP (R03).
+  - `.tools/clip-audit.mjs` + `.tools/clip-audit.test.mjs`: thêm `EveBlink` vào `ONE_SHOT`, kiểm tra đủ `rotation`/`translation`/`scale` và `CUBICSPLINE` (R04).
+  - `.tools/fetch-models.js`: chuyển sang ESM và thêm `--dry-run` (R05).
+  - `.tools/desktop.ps1` + `.tools/desktop.test.ps1`: truyền `PORT` sang tiến trình `node server.js`, khôi phục `$env:PORT`, thêm `-ServerOnly` (R07).
+  - `server.js` + `.tools/server.test.mjs`: giới hạn allowlist `PUBLIC_FILES`/`PUBLIC_DIRS`, chặn dotfile (`.git`), path traversal và method ngoài `GET`/`HEAD` (R08).
+  - `package.json`: thêm script `npm test`.
+- **Nghiệm thu (output thật):**
+  - `npm run check` → `12/12 checks passed` (gồm HTTP smoke cổng 8791)
+  - `npm test` → `2/2 pass` (`clip-audit.test.mjs`, `server.test.mjs`)
+  - `npm run audit` + `npm run audit:eve` → `all one-shot transform channels return to their start pose` (gồm scale mắt `EveBlink`)
+  - `node .tools/fetch-models.js --dry-run` → in đủ 6 URL `PLAN`, exit 0
+  - `powershell -NoProfile -ExecutionPolicy Bypass -File .tools/desktop.test.ps1` → `PASS: launcher serves custom port 62332 and restores parent PORT`
+  - `npm run e2e` → `E2E PASS` (39,6 s; WALL·E clip buttons passed, EVE clip buttons passed, EVE autoplay passed, 0 exceptions)
+- **Còn mở:** R09 (nén GLB / Range / dọn `wall-e-b.glb`), R10 (tách module `viewer.html`), và tính năng sản phẩm (2 nhân vật cùng sân, tương tác vật thể, trợ lý AI).
+
+
 
 
 

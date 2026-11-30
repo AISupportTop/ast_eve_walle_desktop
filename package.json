@@ -6,6 +6,7 @@
   "description": "JARVIS / WALL-E 3D viewer — Three.js scene, skins, expressions, rigged clips",
   "scripts": {
     "start": "node server.js",
+    "test": "node --test .tools/server.test.mjs .tools/clip-audit.test.mjs",
     "check": "node .tools/check-project.mjs",
     "check:static": "node .tools/check-project.mjs --no-http",
     "inspect": "node .tools/glb-inspect.mjs",

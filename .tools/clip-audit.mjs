@@ -23,7 +23,14 @@ function readAccessor(index) {
     const row = [];
     for (let c = 0; c < n; c++) {
       const at = base + i * stride + c * size;
-      row.push(acc.componentType === 5126 ? bin.readFloatLE(at) : bin.readUInt16LE(at) / 65535);
+      const readers = { 5120: 'readInt8', 5121: 'readUInt8', 5122: 'readInt16LE',
+        5123: 'readUInt16LE', 5125: 'readUInt32LE', 5126: 'readFloatLE' };
+      let value = bin[readers[acc.componentType]](at);
+      if (acc.normalized) {
+        const max = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535, 5125: 4294967295 }[acc.componentType];
+        value = Math.max(-1, value / max);
+      }
+      row.push(value);
     }
     out.push(row);
   }
@@ -31,7 +38,7 @@ function readAccessor(index) {
 }
 
 const nodeName = (i) => json.nodes?.[i]?.name ?? '#' + i;
-const ONE_SHOT = new Set(['Wave', 'PickUp', 'PutDown', 'EveWave']);
+const ONE_SHOT = new Set(['Wave', 'PickUp', 'PutDown', 'EveWave', 'EveBlink']);
 let problems = 0;
 
 console.log('\nCLIP AUDIT — ' + path.basename(file) + '\n');
@@ -39,22 +46,31 @@ for (const anim of json.animations || []) {
   const oneShot = ONE_SHOT.has(anim.name);
   console.log('clip ' + (anim.name || '(unnamed)') + (oneShot ? '  [one-shot]' : '  [loop — drift is informational]'));
   for (const ch of anim.channels) {
-    if (ch.target?.path !== 'rotation') continue;
+    const transform = ch.target?.path;
+    if (!['rotation', 'translation', 'scale'].includes(transform)) continue;
     const smp = anim.samplers[ch.sampler];
     const times = readAccessor(smp.input).map((r) => r[0]);
-    const quats = readAccessor(smp.output);
-    const first = quats[0];
-    const last = quats[quats.length - 1];
-    const dot = Math.abs(first.reduce((s, v, i) => s + v * last[i], 0));
-    const restOk = 1 - dot < 1e-4;
-    const drift = (1 - dot).toExponential(1);
+    const values = readAccessor(smp.output);
+    // CUBICSPLINE stores in-tangent, value, out-tangent for each key.
+    const first = values[smp.interpolation === 'CUBICSPLINE' ? 1 : 0];
+    const last = values[values.length - (smp.interpolation === 'CUBICSPLINE' ? 2 : 1)];
+    let distance;
+    if (transform === 'rotation') {
+      const norm = Math.hypot(...first) * Math.hypot(...last);
+      const dot = Math.abs(first.reduce((sum, v, i) => sum + v * last[i], 0));
+      distance = norm > 0 ? Math.max(0, 1 - dot / norm) : Infinity;
+    } else {
+      distance = Math.max(...first.map((v, i) => Math.abs(v - last[i])));
+    }
+    const restOk = Number.isFinite(distance) && distance < 1e-4;
+    const drift = distance.toExponential(1);
     if (!restOk && oneShot) problems++;
-    console.log('  ' + nodeName(ch.target.node).padEnd(16) +
-      ' keys ' + String(quats.length).padStart(3) +
+    console.log('  ' + nodeName(ch.target.node).padEnd(16) + ' ' + transform.padEnd(11) +
+      ' keys ' + String(times.length).padStart(3) +
       ' t[' + times[0].toFixed(2) + '..' + times[times.length - 1].toFixed(2) + ']s' +
       (restOk ? '  rest-ok' : (oneShot ? '  ✗ ends away from start (drift ' + drift + ')' : '  loop drift ' + drift)));
   }
   console.log('');
 }
-console.log(problems ? problems + ' one-shot channel(s) do not return to rest' : 'all one-shot rotation channels return to their start pose');
+console.log(problems ? problems + ' one-shot channel(s) do not return to rest' : 'all one-shot transform channels return to their start pose');
 process.exitCode = problems ? 1 : 0;

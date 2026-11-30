@@ -1,8 +1,9 @@
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const OUT = path.join(__dirname, '..', 'models');
-fs.mkdirSync(OUT, { recursive: true });
+const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'models');
+const DRY_RUN = process.argv.includes('--dry-run');
 
 const JOBS = [
   { repo: 'benangeloh/wall-e-threejs', src: 'models/wall-e.glb', out: 'wall-e-a.glb' },
@@ -13,6 +14,7 @@ const JOBS = [
 async function download(repo, src, out) {
   for (const branch of ['main', 'master']) {
     const url = `https://raw.githubusercontent.com/${repo}/${branch}/${src}`;
+    if (DRY_RUN) { console.log('PLAN', out, url); continue; }
     const r = await fetch(url, { headers: { 'user-agent': 'dsh-jarvis' } });
     if (!r.ok) continue;
     const buf = Buffer.from(await r.arrayBuffer());
@@ -20,10 +22,11 @@ async function download(repo, src, out) {
     console.log('OK', out, (buf.length / 1048576).toFixed(1) + ' MB', 'from', url);
     return true;
   }
-  console.log('FAIL', out);
-  return false;
+  if (!DRY_RUN) console.log('FAIL', out);
+  return DRY_RUN;
 }
 
-(async () => {
-  for (const j of JOBS) await download(j.repo, j.src, j.out);
-})();
+if (!DRY_RUN) fs.mkdirSync(OUT, { recursive: true });
+for (const j of JOBS) {
+  if (!await download(j.repo, j.src, j.out)) process.exitCode = 1;
+}

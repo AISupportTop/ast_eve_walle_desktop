@@ -5,6 +5,7 @@
     .\desktop.ps1 -Char eve       # EVE straight away
     .\desktop.ps1 -Fullscreen     # borderless fullscreen
     .\desktop.ps1 -Stop           # stop the background web server
+    .\desktop.ps1 -Port 8875 -ServerOnly # start the server without opening a window
 
   What it does:
     1. reuses the static server on 127.0.0.1:8765, starting `node server.js` hidden if needed
@@ -19,7 +20,8 @@ param(
   [ValidateSet('walle', 'eve')][string]$Char = 'walle',
   [switch]$Fullscreen,
   [switch]$Stop,
-  [int]$Port = 8765,
+  [switch]$ServerOnly,
+  [ValidateRange(1, 65535)][int]$Port = 8765,
   [int]$DebugPort = 0
 )
 
@@ -67,12 +69,20 @@ if ($Stop) {
 if (-not (Test-Server)) {
   $node = Get-Node
   Write-Host "starting web server (node server.js, port $Port)"
-  Start-Process -FilePath $node -ArgumentList 'server.js' -WorkingDirectory $root -WindowStyle Hidden | Out-Null
+  $previousPort = $env:PORT
+  try {
+    $env:PORT = [string]$Port
+    Start-Process -FilePath $node -ArgumentList 'server.js' -WorkingDirectory $root -WindowStyle Hidden | Out-Null
+  } finally {
+    $env:PORT = $previousPort
+  }
   for ($i = 0; $i -lt 40 -and -not (Test-Server); $i++) { Start-Sleep -Milliseconds 250 }
   if (-not (Test-Server)) { throw "server did not answer on $base" }
 } else {
   Write-Host "web server already running on port $Port"
 }
+
+if ($ServerOnly) { Write-Host "server ready on $base"; exit 0 }
 
 $browser = Get-Browser
 $profileDir = Join-Path $env:LOCALAPPDATA 'JARVIS-WALLE\app-profile'
