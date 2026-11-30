@@ -424,8 +424,46 @@ ipcMain.handle('pet:ai-status', async () => {
   };
 });
 
-// --- Vietnamese Speech-to-Text via local Python SpeechRecognition ---
+// --- Vietnamese Speech-to-Text (Gemini Multimodal Audio if key set -> Python SpeechRecognition) ---
+async function transcribeWithGemini(wavBuffer) {
+  loadUserConfig();
+  const apiKey = (userConfig.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey || userConfig.aiMode === 'lmstudio') return null;
+  const model = (userConfig.geminiModel || 'gemini-2.5-flash-lite').trim();
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const r = await fetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{
+          role: 'user',
+          parts: [
+            { text: 'Hãy chép chính xác lời nói tiếng Việt trong đoạn âm thanh này thành 1 dòng văn bản duy nhất, không giải thích, không thêm dấu ngoặc kép.' },
+            { inline_data: { mime_type: 'audio/wav', data: wavBuffer.toString('base64') } },
+          ],
+        }],
+        generationConfig: { temperature: 0, maxOutputTokens: 80 },
+      }),
+    });
+    clearTimeout(timer);
+    if (!r.ok) return null;
+    const j = await r.json();
+    const text = j?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
+    return text ? { ok: true, text, engine: 'gemini' } : null;
+  } catch {
+    return null;
+  }
+}
+
 ipcMain.handle('pet:stt', async (_event, wavArrayBuffer) => {
+  const wavBuffer = Buffer.from(wavArrayBuffer);
+  const geminiRes = await transcribeWithGemini(wavBuffer);
+  if (geminiRes?.ok) return geminiRes;
+
   return new Promise((resolve) => {
     const child = spawn('python', [STT_SCRIPT], {
       cwd: ROOT,
@@ -444,7 +482,7 @@ ipcMain.handle('pet:stt', async (_event, wavArrayBuffer) => {
         resolve({ ok: false, error: Buffer.concat(err).toString('utf8').trim() || 'STT failed' });
       }
     });
-    child.stdin.end(Buffer.from(wavArrayBuffer));
+    child.stdin.end(wavBuffer);
   });
 });
 
@@ -607,35 +645,68 @@ async function fetchWeatherSummary(place = '') {
   }
 }
 
-function buildSystemPrompt(who) {
-  return who === 'walle'
-    ? 'Bạn là WALL-E, trợ lý robot quản gia phụ trách máy tính local của Sếp. Trả lời tiếng Việt tự nhiên, ngắn gọn 1-2 câu, thân thiện, gọi người dùng là Sếp.'
-    : 'Bạn là EVE, trợ lý robot thông minh phụ trách giải trí và internet của Sếp. Trả lời tiếng Việt tự nhiên, ngắn gọn 1-2 câu, vui vẻ, gọi người dùng là Sếp.';
+function buildAgentSystemPrompt() {
+  return [
+    'Bạn điều khiển 2 trợ lý robot 3D tiếng Việt trên desktop của Sếp:',
+    '- "eve": lo giải trí, internet, nhạc, YouTube, Google, thời tiết, tâm sự vui vẻ.',
+    '- "walle": lo máy tính local (kiểm tra RAM/CPU/pin/ổ đĩa, mở app/thư mục, ghi chú, hẹn giờ Pomodoro, xem giờ).',
+    'Luôn trả lời bằng 1 JSON duy nhất (không markdown, không giải thích thêm):',
+    '{"who":"eve"|"walle","reply":"câu trả lời tiếng Việt tự nhiên 1-2 câu gọi người dùng là Sếp","action":null|{...}}',
+    'Các action hợp lệ (chỉ dùng khi Sếp thực sự yêu cầu hành động, còn trò chuyện bình thường thì để action:null):',
+    '- {"type":"open-url","url":"https://..."} (VD YouTube: https://www.youtube.com/results?search_query=..., Google: https://www.google.com/search?q=...)',
+    '- {"type":"media-key","key":"play-pause"|"next"|"prev"|"vol-up"|"vol-down"|"mute"}',
+    '- {"type":"weather","place":"tên thành phố hoặc chuỗi rỗng"}',
+    '- {"type":"sys-info"} (kiểm tra RAM/CPU/pin/ổ đĩa/máy chậm)',
+    '- {"type":"open-folder","target":"desktop"|"downloads"|"documents"|"pictures"|"project"|"c"|"d"}',
+    '- {"type":"open-app","app":"notepad"|"calc"|"paint"|"explorer"|"powershell"|"taskmgr"|"snipping"|"settings"|"blender"}',
+    '- {"type":"save-note","text":"nội dung ghi chú"} | {"type":"read-notes"} | {"type":"open-notes"}',
+    '- {"type":"timer","minutes":25,"label":"nội dung nhắc"}',
+    '- {"type":"roam"} (cho pet đi chơi) | {"type":"home"} (về góc nghỉ)',
+  ].join('\n');
 }
 
-async function askLocalLMStudio(who, userText) {
+function parseAgentResponse(rawText, fallbackWho = 'eve') {
+  const cleaned = String(rawText || '').trim();
+  if (!cleaned) return null;
+  const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+  if (jsonMatch) {
+    try {
+      const obj = JSON.parse(jsonMatch[0]);
+      if (obj && typeof obj.reply === 'string' && obj.reply.trim()) {
+        const who = obj.who === 'walle' ? 'walle' : 'eve';
+        const action = obj.action && typeof obj.action === 'object' ? obj.action : null;
+        return { who, reply: obj.reply.trim(), action };
+      }
+    } catch { /* fall through to plain text */ }
+  }
+  // If a small local model answers in plain text instead of JSON, still use it naturally!
+  const plain = cleaned.replace(/^```[\w]*\s*|\s*```$/g, '').trim();
+  return plain ? { who: fallbackWho, reply: plain.slice(0, 240), action: null } : null;
+}
+
+async function askLocalLMStudio(userText) {
   const baseUrl = (userConfig.lmStudioUrl || 'http://127.0.0.1:1234').replace(/\/+$/, '');
   try {
     let modelId = undefined;
     try {
       const mc = new AbortController();
-      const mt = setTimeout(() => mc.abort(), 1500);
+      const mt = setTimeout(() => mc.abort(), 1400);
       const mr = await fetch(`${baseUrl}/v1/models`, { signal: mc.signal });
       clearTimeout(mt);
       if (mr.ok) {
         const mj = await mr.json();
         modelId = mj?.data?.[0]?.id;
       }
-    } catch { /* use server default model */ }
+    } catch { /* server not running */ return null; }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6500);
+    const timer = setTimeout(() => controller.abort(), 9000);
     const messages = [
-      { role: 'system', content: buildSystemPrompt(who) },
+      { role: 'system', content: buildAgentSystemPrompt() },
       ...chatHistory.slice(-10),
       { role: 'user', content: userText },
     ];
-    const body = { messages, temperature: 0.7, max_tokens: 110 };
+    const body = { messages, temperature: 0.65, max_tokens: 180 };
     if (modelId) body.model = modelId;
 
     const r = await fetch(`${baseUrl}/v1/chat/completions`, {
@@ -647,21 +718,20 @@ async function askLocalLMStudio(who, userText) {
     clearTimeout(timer);
     if (!r.ok) return null;
     const j = await r.json();
-    const reply = j?.choices?.[0]?.message?.content?.trim();
-    return reply || null;
+    return j?.choices?.[0]?.message?.content?.trim() || null;
   } catch {
     return null;
   }
 }
 
-async function askGeminiAPI(who, userText) {
+async function askGeminiAPI(userText) {
   loadUserConfig();
   const apiKey = (userConfig.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) return null;
   const model = (userConfig.geminiModel || 'gemini-2.5-flash-lite').trim();
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6500);
+    const timer = setTimeout(() => controller.abort(), 8000);
     const contents = [
       ...chatHistory.slice(-10).map((m) => ({
         role: m.role === 'assistant' ? 'model' : 'user',
@@ -675,16 +745,19 @@ async function askGeminiAPI(who, userText) {
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        system_instruction: { parts: [{ text: buildSystemPrompt(who) }] },
+        system_instruction: { parts: [{ text: buildAgentSystemPrompt() }] },
         contents,
-        generationConfig: { temperature: 0.7, maxOutputTokens: 120 },
+        generationConfig: {
+          temperature: 0.65,
+          maxOutputTokens: 180,
+          responseMimeType: 'application/json',
+        },
       }),
     });
     clearTimeout(timer);
     if (!r.ok) return null;
     const j = await r.json();
-    const reply = j?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
-    return reply || null;
+    return j?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim() || null;
   } catch {
     return null;
   }
@@ -693,30 +766,30 @@ async function askGeminiAPI(who, userText) {
 async function askDualAI(who, userText) {
   loadUserConfig();
   const mode = userConfig.aiMode || 'auto';
-  let reply = null;
+  let raw = null;
   let provider = '';
 
   if (mode === 'lmstudio') {
-    reply = await askLocalLMStudio(who, userText);
+    raw = await askLocalLMStudio(userText);
     provider = 'lmstudio';
   } else if (mode === 'gemini') {
-    reply = await askGeminiAPI(who, userText);
+    raw = await askGeminiAPI(userText);
     provider = 'gemini';
   } else {
-    // Auto: prefer lightweight local LM Studio if running, otherwise seamless fallback to Gemini API
-    reply = await askLocalLMStudio(who, userText);
+    raw = await askLocalLMStudio(userText);
     provider = 'lmstudio';
-    if (!reply) {
-      reply = await askGeminiAPI(who, userText);
+    if (!raw) {
+      raw = await askGeminiAPI(userText);
       provider = 'gemini';
     }
   }
 
-  if (reply) {
+  const parsed = parseAgentResponse(raw, who);
+  if (parsed) {
     chatHistory.push({ role: 'user', content: userText });
-    chatHistory.push({ role: 'assistant', content: reply });
+    chatHistory.push({ role: 'assistant', content: parsed.reply });
     if (chatHistory.length > 12) chatHistory.splice(0, chatHistory.length - 12);
-    return { ok: true, reply, provider };
+    return { ok: true, ...parsed, provider };
   }
   return { ok: false };
 }

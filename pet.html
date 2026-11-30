@@ -739,11 +739,27 @@ function encodeWav16k(floatChunks, inputRate) {
   let off = 0;
   for (const c of floatChunks) { merged.set(c, off); off += c.length; }
 
+  // Boxcar-averaged downsampling to 16kHz (removes aliasing noise vs nearest-neighbor)
   const ratio = inputRate / 16000;
   const outLen = Math.max(1, Math.floor(merged.length / ratio));
+  const down = new Float32Array(outLen);
+  let peak = 0.001;
+  for (let i = 0; i < outLen; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(merged.length, Math.max(start + 1, Math.floor((i + 1) * ratio)));
+    let sum = 0;
+    for (let j = start; j < end; j++) sum += merged[j];
+    const v = sum / (end - start);
+    down[i] = v;
+    const av = Math.abs(v);
+    if (av > peak) peak = av;
+  }
+
+  // Gentle peak normalization so quiet laptop mics are still crystal clear for STT
+  const gain = peak < 0.8 ? Math.min(3.5, 0.8 / peak) : 1.0;
   const samples = new Int16Array(outLen);
   for (let i = 0; i < outLen; i++) {
-    const s = Math.max(-1, Math.min(1, merged[Math.floor(i * ratio)] || 0));
+    const s = Math.max(-1, Math.min(1, down[i] * gain));
     samples[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
   }
 
@@ -814,7 +830,14 @@ async function startVoiceListening() {
   stopSpeechQueue();
   openChat();
   try {
-    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: 1,
+      },
+    });
     const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
     micAudioCtx = new AudioContextCtor();
     micSampleRate = micAudioCtx.sampleRate || 44100;
@@ -823,6 +846,8 @@ async function startVoiceListening() {
     micChunks = [];
     micSpeechDetected = false;
     micSilenceFrames = 0;
+    let calibFrames = 0;
+    let noiseFloor = 0.008;
 
     micProcessor.onaudioprocess = (ev) => {
       if (!isRecording) return;
@@ -831,13 +856,19 @@ async function startVoiceListening() {
       let rms = 0;
       for (let i = 0; i < data.length; i++) rms += data[i] * data[i];
       rms = Math.sqrt(rms / data.length);
-      if (rms > 0.018) {
+      if (calibFrames < 3) {
+        noiseFloor = (noiseFloor * calibFrames + rms) / (calibFrames + 1);
+        calibFrames++;
+        return;
+      }
+      const threshold = Math.max(0.012, noiseFloor * 2.4);
+      if (rms > threshold) {
         micSpeechDetected = true;
         micSilenceFrames = 0;
       } else if (micSpeechDetected) {
         micSilenceFrames++;
-        // Auto-stop ~1.2s after user finishes speaking
-        if (micSilenceFrames > 14) stopVoiceListening();
+        // Auto-stop ~1.5s after user finishes speaking (prevents cutting off ends of Vietnamese phrases)
+        if (micSilenceFrames > 18) stopVoiceListening();
       }
     };
 
@@ -846,11 +877,11 @@ async function startVoiceListening() {
     isRecording = true;
     chatMicBtn.classList.add('recording');
     chatMicBtn.textContent = '⏹';
-    showStatusToast('🎤 Đang nghe Sếp nói… (nói xong tự dừng)', 6500);
+    showStatusToast('🎤 Đang nghe Sếp nói… (nói tự nhiên, xong sẽ tự dừng)', 10000);
     playRobotChime('eve');
 
-    // Safety cap at 6.5 seconds
-    micStopTimer = setTimeout(() => stopVoiceListening(), 6500);
+    // Safety cap at 10 seconds for longer natural sentences
+    micStopTimer = setTimeout(() => stopVoiceListening(), 10000);
   } catch (err) {
     showStatusToast('Không mở được micro: ' + (err?.message || err), 3000);
   }
@@ -910,12 +941,87 @@ const WEB_SHORTCUTS = [
   [/\b(zing|zingmp3)\b/, 'Zing MP3', 'https://zingmp3.vn'],
 ];
 
+async function executeAgentAction(who, reply, action) {
+  const clip = who === 'eve' ? 'EveWave' : 'Wave';
+  if (!action || !action.type) {
+    runDialogue([{ who, clip, text: reply }], { speak: true });
+    return;
+  }
+
+  if (action.type === 'roam') {
+    startRoaming({ manual: true });
+    runDialogue([{ who, clip, text: reply }], { speak: true });
+    return;
+  }
+  if (action.type === 'home') {
+    goHome();
+    runDialogue([{ who, clip, text: reply }], { speak: true });
+    return;
+  }
+  if (action.type === 'timer') {
+    const mins = Math.max(0.1, Number(action.minutes || 25));
+    const label = String(action.label || 'nghỉ mắt và uống nước').trim();
+    runDialogue([{ who: 'walle', clip: 'PickUp', text: reply }], { speak: true });
+    setTimeout(() => {
+      const walle = getAgent('walle');
+      if (walle) {
+        walle.playClip('Wave', { oneshot: true });
+        walle.say(`Sếp ơi, hết ${mins} phút rồi! Đến giờ ${label} nha Sếp!`, 6.0, { speak: true, alert: true });
+      }
+    }, Math.min(mins * 60 * 1000, 4 * 3600 * 1000));
+    return;
+  }
+  if (action.type === 'sys-info') {
+    const res = await runPetAction({ type: 'sys-info' });
+    const walle = getAgent('walle');
+    if (walle && res?.ok) {
+      walle.playClip(res.warnings?.length ? 'Wave' : 'PickUp', { oneshot: true });
+      walle.say(`Báo cáo Sếp: ${res.summary}`, 6.5, { speak: true, alert: Boolean(res.warnings?.length) });
+    } else {
+      runDialogue([{ who, clip, text: reply }], { speak: true });
+    }
+    return;
+  }
+  if (action.type === 'weather') {
+    const w = await runPetAction({ type: 'weather', place: action.place || '' });
+    if (w?.ok) {
+      runDialogue([{ who: 'eve', clip: 'EveBlink', text: `${reply} ${w.text}` }], { speak: true });
+    } else {
+      runDialogue([{ who: 'eve', clip: 'EveBlink', text: reply }], { speak: true });
+    }
+    return;
+  }
+  if (action.type === 'read-notes') {
+    const res = await runPetAction({ type: 'read-notes' });
+    const text = res?.ok
+      ? `Ghi chú gần nhất của Sếp (${res.count} mục): ${res.recent.join('; ')}`
+      : 'Chưa có ghi chú nào trên Desktop ạ Sếp!';
+    runDialogue([{ who: 'walle', clip: 'PickUp', text }], { speak: true });
+    return;
+  }
+
+  // Standard actions: open-url, media-key, open-folder, open-app, save-note, open-notes
+  await runPetAction(action);
+  runDialogue([{ who, clip, text: reply }], { speak: true });
+}
+
 async function handleUserMessage(text) {
   const raw = text.trim();
   const q = raw.toLowerCase();
   if (!q) return;
 
-  // --- Roam / Go Home controls ---
+  // --- LLM-First Agent: when LM Studio or Gemini is connected, handle ALL natural speech via LLM! ---
+  const defaultWho = /(wall[-·\s]?e|máy|ram|cpu|pin|ổ đĩa|ghi chú|hẹn|mở\s+(?:notepad|máy tính|blender|downloads|desktop|explorer|terminal))/i.test(q)
+    ? 'walle'
+    : 'eve';
+  const aiRes = await runPetAction({ type: 'llm-chat', who: defaultWho, text: raw });
+  if (aiRes?.ok && aiRes.reply) {
+    refreshAIStatus();
+    await executeAgentAction(aiRes.who || defaultWho, aiRes.reply, aiRes.action);
+    return;
+  }
+
+  // --- Offline / No-AI Fallback Router (only runs when both LM Studio and Gemini are off) ---
   if (/(đi chơi|đi dạo|vòng vòng|tự do đi)/.test(q)) {
     startRoaming({ manual: true });
     runDialogue([
@@ -1176,19 +1282,9 @@ async function handleUserMessage(text) {
     return;
   }
 
-  // Optional local AI via LM Studio (if Sếp has LM Studio server running on port 1234)
-  const askWho = /(wall[-·\s]?e|máy|file|ổ đĩa|windows|code|lập trình)/i.test(q) ? 'walle' : 'eve';
-  const aiRes = await runPetAction({ type: 'llm-chat', who: askWho, text: raw });
-  if (aiRes?.ok && aiRes.reply) {
-    runDialogue([
-      { who: askWho, clip: askWho === 'eve' ? 'EveWave' : 'Wave', text: aiRes.reply },
-    ], { speak: true });
-    return;
-  }
-
   runDialogue([
-    { who: 'eve', clip: 'EveLook', text: 'Sếp cần nghe nhạc, chỉnh âm lượng, thời tiết hay tìm Google cứ gọi EVE nhé!' },
-    { who: 'walle', clip: 'Wave', text: 'Còn kiểm tra máy, hẹn giờ, mở app hay ghi chú cứ giao WALL·E ạ!' },
+    { who: 'eve', clip: 'EveLook', text: 'Sếp bật LM Studio hoặc Gemini để nói chuyện tự nhiên mọi chủ đề với EVE nhé!' },
+    { who: 'walle', clip: 'Wave', text: 'Hoặc Sếp cứ nói lệnh nhanh như kiểm tra máy, mở nhạc, ghi chú ạ!' },
   ], { speak: true });
 }
 
