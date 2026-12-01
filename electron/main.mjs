@@ -168,6 +168,7 @@ function rebuildTrayMenu() {
     { type: 'separator' },
     { label: '🎤 Ra lệnh bằng giọng nói (Ctrl+Shift+Space)', click: () => { ensureOverlayVisible(); win?.focus(); sendCommand('start-voice'); } },
     { label: '💬 Trò chuyện với WALL·E & EVE', click: () => { ensureOverlayVisible(); win?.focus(); sendCommand('open-chat'); } },
+    { label: '🧠 Mở Phòng họp thảo luận EVE & WALL·E', click: () => { ensureOverlayVisible(); win?.focus(); sendCommand('open-council'); } },
     {
       label: roamingOn ? '🏠 Gọi pet về góc nghỉ' : '🚶 Cho pet đi chơi vòng vòng',
       click: () => {
@@ -203,7 +204,7 @@ function rebuildTrayMenu() {
       label: '🤖 Chế độ AI trò chuyện',
       submenu: [
         {
-          label: 'Tự động (LM Studio → Gemini)',
+          label: 'Tự động (Ưu tiên Gemini → LM Studio)',
           type: 'radio',
           checked: userConfig.aiMode === 'auto',
           click: () => { userConfig.aiMode = 'auto'; saveUserConfig(); rebuildTrayMenu(); },
@@ -914,11 +915,12 @@ async function askDualAI(who, userText) {
     raw = await askGeminiAPI(userText, extraContext);
     provider = 'gemini';
   } else {
-    raw = await askLocalLMStudio(userText, extraContext);
-    provider = 'lmstudio';
+    // Auto: prefer Gemini API when key is configured (0 MB RAM, stronger reasoning), fallback to LM Studio
+    raw = await askGeminiAPI(userText, extraContext);
+    provider = 'gemini';
     if (!raw) {
-      raw = await askGeminiAPI(userText, extraContext);
-      provider = 'gemini';
+      raw = await askLocalLMStudio(userText, extraContext);
+      provider = 'lmstudio';
     }
   }
 
@@ -931,6 +933,194 @@ async function askDualAI(who, userText) {
   }
   return { ok: false };
 }
+
+// --- Dual-Brain Council Engine (EVE Strategist vs WALL·E Pragmatist -> Synthesis) ---
+async function callTextLLM(systemPrompt, userPrompt, maxTokens = 280) {
+  loadUserConfig();
+  const mode = userConfig.aiMode || 'auto';
+
+  const tryGemini = async () => {
+    const apiKey = (userConfig.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
+    if (!apiKey) return null;
+    const model = (userConfig.geminiModel || 'gemini-2.5-flash-lite').trim();
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 16000);
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const r = await fetch(url, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+          generationConfig: { temperature: 0.65, maxOutputTokens: maxTokens },
+        }),
+      });
+      clearTimeout(timer);
+      if (!r.ok) return null;
+      const j = await r.json();
+      const txt = j?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
+      return txt ? { text: txt, provider: `Gemini (${model})` } : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const tryLM = async () => {
+    const baseUrl = (userConfig.lmStudioUrl || 'http://127.0.0.1:1234').replace(/\/+$/, '');
+    try {
+      let modelId;
+      const mc = new AbortController();
+      const mt = setTimeout(() => mc.abort(), 1400);
+      const mr = await fetch(`${baseUrl}/v1/models`, { signal: mc.signal });
+      clearTimeout(mt);
+      if (!mr.ok) return null;
+      const mj = await mr.json();
+      modelId = mj?.data?.[0]?.id;
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 22000);
+      const body = {
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        temperature: 0.6,
+        repeat_penalty: 1.15,
+        max_tokens: maxTokens,
+      };
+      if (modelId) body.model = modelId;
+      const r = await fetch(`${baseUrl}/v1/chat/completions`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      clearTimeout(timer);
+      if (!r.ok) return null;
+      const j = await r.json();
+      const txt = j?.choices?.[0]?.message?.content?.trim();
+      return txt ? { text: txt, provider: `LM Studio (${modelId || 'local'})` } : null;
+    } catch {
+      return null;
+    }
+  };
+
+  if (mode === 'lmstudio') return tryLM();
+  if (mode === 'gemini') return tryGemini();
+  return (await tryGemini()) || (await tryLM());
+}
+
+function sendDiscussStep(payload) {
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('pet:discuss-step', payload);
+  }
+}
+
+ipcMain.handle('pet:open-config', async () => {
+  if (!fs.existsSync(getConfigPath())) saveUserConfig();
+  await shell.openPath(getConfigPath());
+  return { ok: true, path: getConfigPath() };
+});
+
+ipcMain.handle('pet:discuss', async (_event, { topic }) => {
+  const cleanTopic = String(topic || '').trim();
+  if (!cleanTopic) return { ok: false, error: 'Chưa có chủ đề thảo luận.' };
+  const nowStr = new Date().toLocaleString('vi-VN');
+
+  sendDiscussStep({ stage: 'searching', topic: cleanTopic, message: 'EVE đang tra cứu nhanh dữ liệu web…' });
+  const hits = await liveWebSearch(cleanTopic);
+  const webCtx = hits.length ? `\n\n[Dữ liệu tìm kiếm web mới nhất]\n${hits.map((h, i) => `${i + 1}. ${h}`).join('\n')}` : '';
+
+  // Round 1: EVE (Strategist, Creative, Opportunity & Vision)
+  sendDiscussStep({ stage: 'thinking', who: 'eve', message: 'EVE đang phân tích chiến lược & ý tưởng…' });
+  const eveSys = [
+    `Thời gian: ${nowStr}.`,
+    'Bạn là EVE — trợ lý AI có tính cách sắc sảo, sáng tạo, tư duy chiến lược và nhìn bức tranh lớn.',
+    'Nhiệm vụ: mở đầu cuộc thảo luận với WALL-E về chủ đề Sếp giao. Hãy nêu góc nhìn cơ hội, xu hướng, ý tưởng đột phá hoặc hướng đi tối ưu.',
+    'Yêu cầu: viết tiếng Việt tự nhiên, 2-4 câu sắc bén, KHÔNG lặp lại câu hỏi, KHÔNG dùng markdown rườm rà, gọi người dùng là Sếp.',
+  ].join('\n');
+  const eveRes = await callTextLLM(eveSys, `Chủ đề Sếp giao: ${cleanTopic}${webCtx}`, 260);
+  if (!eveRes) {
+    sendDiscussStep({ stage: 'error', message: 'Chưa kết nối được AI! Sếp hãy nhập Gemini API Key trong config.json hoặc bật LM Studio Server.' });
+    return { ok: false, error: 'no-ai' };
+  }
+  sendDiscussStep({ stage: 'eve', text: eveRes.text, provider: eveRes.provider, usedSearch: hits.length > 0 });
+
+  // Round 2: WALL·E (Pragmatist, Engineer, Risks, Cost & Feasibility)
+  sendDiscussStep({ stage: 'thinking', who: 'walle', message: 'WALL·E đang phản biện thực tế & soi rủi ro…' });
+  const walleSys = [
+    `Thời gian: ${nowStr}.`,
+    'Bạn là WALL-E — trợ lý AI có tính cách điềm đạm, thực tế, tỉ mỉ, thiên về kỹ thuật, chi phí và tính khả thi.',
+    'Nhiệm vụ: đọc ý kiến của EVE và PHẢN BIỆN CÓ XÂY DỰNG. Chỉ ra điểm rủi ro, chi phí/thời gian hoặc lỗ hổng mà EVE chưa nhắc tới, và đề xuất cách làm thực tế, chắc chắn hơn.',
+    'Yêu cầu: viết tiếng Việt tự nhiên, 2-4 câu thực tế, đối thoại trực tiếp với EVE và Sếp, KHÔNG lặp lại nguyên văn ý EVE.',
+  ].join('\n');
+  const wallePrompt = `Chủ đề Sếp giao: ${cleanTopic}\n\nÝ kiến của EVE:\n"${eveRes.text}"\n\nHãy phản biện thực tế và bổ sung góc nhìn kỹ thuật/rủi ro của WALL-E.`;
+  const walleRes = await callTextLLM(walleSys, wallePrompt, 260);
+  const walleText = walleRes?.text || 'WALL·E đồng ý hướng của EVE, nhưng Sếp nên thử nghiệm quy mô nhỏ trước để kiểm soát thời gian và rủi ro nhé!';
+  sendDiscussStep({ stage: 'walle', text: walleText, provider: walleRes?.provider || eveRes.provider });
+
+  // Round 3: Joint Conclusion & 3 Actionable Next Steps
+  sendDiscussStep({ stage: 'thinking', who: 'both', message: 'EVE & WALL·E đang chốt kết luận và 3 bước hành động…' });
+  const synthSys = [
+    'Bạn tổng hợp kết luận chung sau cuộc thảo luận giữa EVE (chiến lược) và WALL-E (thực tế) để báo cáo Sếp.',
+    'Trình bày gọn gàng bằng tiếng Việt gồm đúng 2 phần ngắn:',
+    'Kết luận: (1-2 câu chốt phương án cân bằng giữa sáng tạo của EVE và tính khả thi của WALL-E)',
+    '3 bước làm ngay:',
+    '1. ...',
+    '2. ...',
+    '3. ...',
+  ].join('\n');
+  const synthPrompt = `Chủ đề: ${cleanTopic}\nEVE: ${eveRes.text}\nWALL-E: ${walleText}`;
+  const synthRes = await callTextLLM(synthSys, synthPrompt, 300);
+  const summaryText = synthRes?.text || 'Kết luận: Kết hợp hướng đi của EVE với bước thử nghiệm an toàn của WALL·E.';
+  sendDiscussStep({ stage: 'summary', text: summaryText, provider: synthRes?.provider || eveRes.provider });
+
+  const result = {
+    ok: true,
+    topic: cleanTopic,
+    timestamp: nowStr,
+    provider: eveRes.provider,
+    usedSearch: hits.length > 0,
+    eve: eveRes.text,
+    walle: walleText,
+    summary: summaryText,
+  };
+  sendDiscussStep({ stage: 'done', result });
+  return result;
+});
+
+ipcMain.handle('pet:save-meeting', async (_event, meeting) => {
+  if (!meeting || !meeting.topic) return { ok: false, message: 'Chưa có nội dung cuộc họp để lưu.' };
+  const dir = path.join(app.getPath('desktop'), 'WALL-E-Meetings');
+  fs.mkdirSync(dir, { recursive: true });
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}`;
+  const slug = String(meeting.topic)
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 36) || 'thao-luan';
+  const filePath = path.join(dir, `${stamp}_${slug}.md`);
+  const md = [
+    `# Biên bản thảo luận: ${meeting.topic}`,
+    '',
+    `- **Thời gian:** ${meeting.timestamp || d.toLocaleString('vi-VN')}`,
+    `- **AI Engine:** ${meeting.provider || 'Dual AI'}${meeting.usedSearch ? ' (+ Web Search RAG)' : ''}`,
+    '',
+    '## 🤍 EVE — Chiến lược & Sáng tạo',
+    meeting.eve || '',
+    '',
+    '## 💛 WALL·E — Thực tế & Phản biện',
+    meeting.walle || '',
+    '',
+    '## ✅ Kết luận & Hành động đề xuất',
+    meeting.summary || '',
+    '',
+  ].join(os.EOL);
+  fs.writeFileSync(filePath, md, 'utf8');
+  return { ok: true, path: filePath };
+});
 
 function startHealthWatchdog() {
   if (healthTimer) clearInterval(healthTimer);

@@ -2,6 +2,17 @@
 
 Mọi thay đổi quan trọng của **WALL·E & EVE Desktop Pet** được ghi lại tại đây để thuận tiện theo dõi và nâng cấp các phiên bản tiếp theo.
 
+## [v0.3.0] — 2026-12-01
+
+### Phòng họp thảo luận Dual-Brain Council
+- **Hai nhân cách & tư duy suy luận riêng biệt (`pet:discuss`):**
+  - **EVE (Chiến lược & Sáng tạo):** tra cứu web (RAG) và phân tích cơ hội, xu hướng, hướng đi tối ưu.
+  - **WALL·E (Thực tế & Phản biện):** đọc lập luận của EVE, phản biện có xây dựng về rủi ro, chi phí, nguồn lực và tính khả thi.
+  - **Chốt kết luận chung:** tổng hợp phương án cân bằng + **3 bước hành động cụ thể** Sếp có thể làm ngay.
+- **Bảng Thảo Luận kính mờ nổi (`#councilPanel` trong Electron):** kéo di chuyển được, cuộn đọc từng thẻ thoại theo thời gian thực (stream từng bước không chờ đợi), đồng bộ cử động 3D + giọng nói của từng nhân vật, click xuyên vùng trống bên ngoài.
+- **Lưu biên bản & thao tác nhanh:** lưu tự động thành file `.md` sạch đẹp vào `Desktop\WALL-E-Meetings\`, nút **📋 Copy**, nút **🔑 Key** mở nhanh `config.json`, kích hoạt qua nút **🧠** / Tray / câu lệnh `thảo luận <chủ đề>`.
+- **Ưu tiên AI thông minh:** chế độ Tự động ưu tiên **Google Gemini API** khi đã nhập key (0 MB RAM, phản biện sắc bén), tự fallback sang LM Studio nếu không có key.
+
 ## [v0.2.1] — 2026-12-01
 
 ### Nâng cấp trí tuệ, giọng nói & nhận diện

@@ -19,4 +19,16 @@ contextBridge.exposeInMainWorld('desktopPet', {
   aiStatus() {
     return ipcRenderer.invoke('pet:ai-status');
   },
+  startDiscussion(topic) {
+    return ipcRenderer.invoke('pet:discuss', { topic });
+  },
+  onDiscussStep(callback) {
+    ipcRenderer.on('pet:discuss-step', (_event, payload) => callback(payload));
+  },
+  saveMeeting(meeting) {
+    return ipcRenderer.invoke('pet:save-meeting', meeting);
+  },
+  openConfig() {
+    return ipcRenderer.invoke('pet:open-config');
+  },
 });

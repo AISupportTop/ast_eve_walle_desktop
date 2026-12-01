@@ -133,6 +133,143 @@
     color: #9ff5cb;
     border: 1px solid rgba(74, 222, 128, 0.45);
   }
+
+  /* --- Dual-Brain Council Glass Panel (v0.3.0) --- */
+  #councilPanel {
+    position: fixed;
+    top: 64px;
+    left: 62%;
+    width: 440px;
+    max-width: 90vw;
+    max-height: 76vh;
+    display: none;
+    flex-direction: column;
+    border-radius: 18px;
+    background: rgba(8, 16, 28, 0.91);
+    border: 1px solid rgba(95, 231, 255, 0.52);
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(14px);
+    color: #eaf8ff;
+    z-index: 25;
+    overflow: hidden;
+  }
+  #councilPanel.open { display: flex; }
+  #councilHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 11px 14px;
+    background: rgba(255, 255, 255, 0.05);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    cursor: move;
+  }
+  #councilTitle {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #9ceeff;
+    letter-spacing: 0.02em;
+  }
+  .council-tools {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .council-tools button {
+    border: none;
+    border-radius: 8px;
+    padding: 4px 8px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    background: rgba(255, 255, 255, 0.12);
+    color: #dff6ff;
+  }
+  .council-tools button:hover { background: rgba(102, 228, 255, 0.28); }
+  #councilLog {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .c-topic {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #cfefff;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: rgba(95, 231, 255, 0.12);
+    border: 1px solid rgba(95, 231, 255, 0.3);
+  }
+  .c-card {
+    padding: 10px 12px;
+    border-radius: 12px;
+    font-size: 13px;
+    line-height: 1.48;
+    white-space: pre-wrap;
+    background: rgba(255, 255, 255, 0.05);
+    border-left: 3px solid #66e4ff;
+  }
+  .c-card.eve {
+    border-left-color: #5ee7ff;
+    background: rgba(56, 189, 248, 0.11);
+  }
+  .c-card.walle {
+    border-left-color: #f5b438;
+    background: rgba(245, 180, 56, 0.11);
+  }
+  .c-card.summary {
+    border-left-color: #4ade80;
+    background: rgba(34, 197, 94, 0.13);
+  }
+  .c-card.status {
+    border-left-color: #94a3b8;
+    color: #b7d2e6;
+    font-style: italic;
+    font-size: 12px;
+  }
+  .c-role {
+    font-size: 11.5px;
+    font-weight: 700;
+    margin-bottom: 4px;
+    opacity: 0.92;
+  }
+  .c-card.eve .c-role { color: #7ceeff; }
+  .c-card.walle .c-role { color: #ffd073; }
+  .c-card.summary .c-role { color: #86efac; }
+  #councilForm {
+    display: flex;
+    gap: 7px;
+    padding: 10px 12px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(0, 0, 0, 0.22);
+  }
+  #councilInput {
+    flex: 1;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 10px;
+    padding: 7px 11px;
+    color: #f2fbff;
+    font-size: 12.5px;
+    outline: none;
+  }
+  #councilInput:focus { border-color: rgba(95, 231, 255, 0.85); }
+  #councilForm button {
+    border: none;
+    border-radius: 10px;
+    padding: 7px 12px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    background: #66e4ff;
+    color: #06131f;
+  }
+  #councilForm button:disabled { opacity: 0.5; cursor: wait; }
 </style>
 <script type="importmap">
 {
@@ -148,9 +285,29 @@
 <div id="bubble-walle" class="bubble walle"></div>
 <div id="bubble-eve" class="bubble"></div>
 
+<div id="councilPanel">
+  <div id="councilHeader">
+    <div id="councilTitle">🧠 Phòng họp EVE &amp; WALL·E</div>
+    <div class="council-tools">
+      <button type="button" id="cKeyBtn" title="Mở config.json để dán Google Gemini API Key">🔑 Key</button>
+      <button type="button" id="cSaveBtn" title="Lưu biên bản Markdown ra Desktop">💾 Lưu</button>
+      <button type="button" id="cCopyBtn" title="Copy biên bản">📋</button>
+      <button type="button" id="cCloseBtn" title="Đóng bảng thảo luận">✕</button>
+    </div>
+  </div>
+  <div id="councilLog">
+    <div class="c-card status">Giao một chủ đề bất kỳ bên dưới — <b>EVE</b> (Chiến lược &amp; Sáng tạo) và <b>WALL·E</b> (Thực tế &amp; Phản biện) sẽ cùng trao đổi và chốt 3 bước làm ngay cho Sếp!</div>
+  </div>
+  <form id="councilForm" autocomplete="off">
+    <input id="councilInput" type="text" placeholder="Nhập chủ đề để EVE &amp; WALL·E thảo luận…" />
+    <button type="submit" id="councilSend">Thảo luận</button>
+  </form>
+</div>
+
 <form id="chatBox" autocomplete="off">
   <span id="aiBadge" title="Trạng thái kết nối AI (LM Studio / Gemini)">⚪ AI</span>
-  <input id="chatInput" type="text" placeholder="Gọi EVE (nhạc/web) hoặc WALL·E (máy local)… hoặc bấm 🎤" />
+  <input id="chatInput" type="text" placeholder="Gọi EVE (nhạc/web), WALL·E (máy local), hoặc bấm 🧠 thảo luận…" />
+  <button type="button" id="chatCouncil" class="secondary" title="Mở Phòng họp thảo luận EVE &amp; WALL·E">🧠</button>
   <button type="button" id="chatMic" class="secondary" title="Ra lệnh bằng giọng nói (Ctrl+Shift+Space)">🎤</button>
   <button type="submit">Gửi</button>
   <button type="button" id="chatSound" class="secondary" title="Bật/tắt giọng nói">🔊</button>
@@ -166,9 +323,20 @@ const statusEl = document.getElementById('status');
 const chatBox = document.getElementById('chatBox');
 const aiBadge = document.getElementById('aiBadge');
 const chatInput = document.getElementById('chatInput');
+const chatCouncilBtn = document.getElementById('chatCouncil');
 const chatMicBtn = document.getElementById('chatMic');
 const chatSoundBtn = document.getElementById('chatSound');
 const chatCloseBtn = document.getElementById('chatClose');
+const councilPanel = document.getElementById('councilPanel');
+const councilHeader = document.getElementById('councilHeader');
+const councilLog = document.getElementById('councilLog');
+const councilForm = document.getElementById('councilForm');
+const councilInput = document.getElementById('councilInput');
+const councilSend = document.getElementById('councilSend');
+const cKeyBtn = document.getElementById('cKeyBtn');
+const cSaveBtn = document.getElementById('cSaveBtn');
+const cCopyBtn = document.getElementById('cCopyBtn');
+const cCloseBtn = document.getElementById('cCloseBtn');
 const petBridge = window.desktopPet || null;
 
 // --- Sound & Fast Natural Vietnamese Voice ---
@@ -907,21 +1075,193 @@ let chatOpen = false;
 async function refreshAIStatus({ announce = false } = {}) {
   if (!petBridge?.aiStatus) return;
   const st = await petBridge.aiStatus();
-  if (st.lmStudio && st.mode !== 'gemini') {
+  if (st.gemini && st.mode !== 'lmstudio') {
+    aiBadge.textContent = '🟢 Gemini';
+    aiBadge.classList.add('ok');
+    if (announce) showStatusToast(`Đã kết nối Gemini (${st.geminiModel})!`, 3200);
+  } else if (st.lmStudio && st.mode !== 'gemini') {
     const shortName = String(st.lmModel || 'LM Studio').split('/').pop().slice(0, 18);
     aiBadge.textContent = `🟢 LM: ${shortName}`;
     aiBadge.classList.add('ok');
     if (announce) showStatusToast(`Đã kết nối LM Studio (${st.lmModel})!`, 3200);
-  } else if (st.gemini && st.mode !== 'lmstudio') {
-    aiBadge.textContent = '🟢 Gemini';
-    aiBadge.classList.add('ok');
-    if (announce) showStatusToast(`Đã kết nối Gemini (${st.geminiModel})!`, 3200);
   } else {
     aiBadge.textContent = '⚪ AI tắt';
     aiBadge.classList.remove('ok');
-    if (announce) showStatusToast('Chưa kết nối AI: hãy bật Start Server trong LM Studio hoặc nhập Gemini Key!', 4200);
+    if (announce) showStatusToast('Chưa kết nối AI: hãy nhập Gemini Key trong config.json hoặc bật LM Studio Server!', 4200);
   }
 }
+
+// --- Dual-Brain Council Panel Logic (v0.3.0) ---
+let councilOpen = false;
+let councilBusy = false;
+let lastMeeting = null;
+
+function openCouncil(prefillTopic = '') {
+  councilOpen = true;
+  councilPanel.classList.add('open');
+  setIgnoreMouse(false);
+  refreshAIStatus();
+  if (prefillTopic) {
+    councilInput.value = prefillTopic;
+    runCouncilTopic(prefillTopic);
+  } else {
+    setTimeout(() => councilInput.focus(), 30);
+  }
+}
+
+function closeCouncil() {
+  councilOpen = false;
+  councilPanel.classList.remove('open');
+  councilInput.blur();
+  if (!chatOpen && !dragAgent) setIgnoreMouse(true);
+}
+
+function appendCouncilCard(cls, roleLabel, text) {
+  const card = document.createElement('div');
+  card.className = `c-card ${cls}`;
+  if (roleLabel) {
+    const r = document.createElement('div');
+    r.className = 'c-role';
+    r.textContent = roleLabel;
+    card.appendChild(r);
+  }
+  const body = document.createElement('div');
+  body.textContent = text;
+  card.appendChild(body);
+  councilLog.appendChild(card);
+  councilLog.scrollTop = councilLog.scrollHeight;
+  return card;
+}
+
+function removeCouncilStatusCards() {
+  councilLog.querySelectorAll('.c-card.status').forEach((el) => el.remove());
+}
+
+async function runCouncilTopic(topic) {
+  const clean = String(topic || '').trim();
+  if (!clean || councilBusy || !petBridge?.startDiscussion) return;
+  councilBusy = true;
+  councilSend.disabled = true;
+  councilInput.value = '';
+  lastMeeting = null;
+  stopSpeechQueue();
+
+  councilLog.innerHTML = '';
+  const banner = document.createElement('div');
+  banner.className = 'c-topic';
+  banner.textContent = `📌 Chủ đề: ${clean}`;
+  councilLog.appendChild(banner);
+
+  await petBridge.startDiscussion(clean);
+  councilBusy = false;
+  councilSend.disabled = false;
+}
+
+if (petBridge?.onDiscussStep) {
+  petBridge.onDiscussStep((step) => {
+    if (!step) return;
+    if (step.stage === 'searching' || step.stage === 'thinking') {
+      removeCouncilStatusCards();
+      appendCouncilCard('status', '', step.message);
+      if (step.who === 'eve') {
+        const eve = getAgent('eve');
+        if (eve) eve.playClip('EveLook', { oneshot: true });
+      } else if (step.who === 'walle') {
+        const walle = getAgent('walle');
+        if (walle) walle.playClip('PickUp', { oneshot: true });
+      }
+      return;
+    }
+    if (step.stage === 'error') {
+      removeCouncilStatusCards();
+      appendCouncilCard('status', '⚠️ Chưa kết nối AI', step.message);
+      return;
+    }
+    if (step.stage === 'eve') {
+      removeCouncilStatusCards();
+      const tag = step.usedSearch ? '🤍 EVE · Chiến lược & Sáng tạo (🌐 Web RAG)' : '🤍 EVE · Chiến lược & Sáng tạo';
+      appendCouncilCard('eve', tag, step.text);
+      const eve = getAgent('eve');
+      if (eve) {
+        eve.playClip('EveWave', { oneshot: true });
+        eve.say(step.text.slice(0, 140) + (step.text.length > 140 ? '…' : ''), 5.5, { speak: true });
+      }
+      return;
+    }
+    if (step.stage === 'walle') {
+      removeCouncilStatusCards();
+      appendCouncilCard('walle', '💛 WALL·E · Thực tế & Phản biện', step.text);
+      const walle = getAgent('walle');
+      if (walle) {
+        walle.playClip('Wave', { oneshot: true });
+        walle.say(step.text.slice(0, 140) + (step.text.length > 140 ? '…' : ''), 5.5, { speak: true });
+      }
+      return;
+    }
+    if (step.stage === 'summary') {
+      removeCouncilStatusCards();
+      appendCouncilCard('summary', '✅ Kết luận & 3 bước hành động', step.text);
+      const eve = getAgent('eve');
+      if (eve) eve.playClip('EveWave', { oneshot: true });
+      const walle = getAgent('walle');
+      if (walle) walle.playClip('Wave', { oneshot: true });
+      speakText('eve', step.text.split('\n')[0] || step.text);
+      return;
+    }
+    if (step.stage === 'done' && step.result) {
+      lastMeeting = step.result;
+      showStatusToast(`✅ Hoàn tất thảo luận (${step.result.provider})! Bấm 💾 Lưu để ghi biên bản.`, 3500);
+    }
+  });
+}
+
+councilForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  runCouncilTopic(councilInput.value);
+});
+cCloseBtn.addEventListener('click', closeCouncil);
+cKeyBtn.addEventListener('click', () => petBridge?.openConfig?.());
+cSaveBtn.addEventListener('click', async () => {
+  if (!lastMeeting || !petBridge?.saveMeeting) {
+    showStatusToast('Chưa có kết quả thảo luận để lưu.', 2000);
+    return;
+  }
+  const res = await petBridge.saveMeeting(lastMeeting);
+  if (res?.ok) {
+    showStatusToast('💾 Đã lưu biên bản vào Desktop\\WALL-E-Meetings!', 3200);
+    const walle = getAgent('walle');
+    if (walle) walle.say('WALL·E đã lưu biên bản thảo luận ra Desktop cho Sếp rồi ạ!', 3.2, { speak: true });
+  }
+});
+cCopyBtn.addEventListener('click', async () => {
+  if (!lastMeeting) {
+    showStatusToast('Chưa có kết quả thảo luận để copy.', 2000);
+    return;
+  }
+  const md = `# ${lastMeeting.topic}\n\n**EVE (Chiến lược):** ${lastMeeting.eve}\n\n**WALL·E (Phản biện):** ${lastMeeting.walle}\n\n**Kết luận:**\n${lastMeeting.summary}`;
+  try {
+    await navigator.clipboard.writeText(md);
+    showStatusToast('📋 Đã copy toàn bộ biên bản thảo luận!', 2200);
+  } catch { /* ignore */ }
+});
+chatCouncilBtn.addEventListener('click', () => openCouncil());
+
+// Make councilPanel draggable by its header bar
+let panelDrag = null;
+councilHeader.addEventListener('pointerdown', (e) => {
+  if (e.target.closest('button')) return;
+  const r = councilPanel.getBoundingClientRect();
+  panelDrag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+  councilPanel.style.left = `${r.left}px`;
+  councilPanel.style.top = `${r.top}px`;
+  setIgnoreMouse(false);
+});
+window.addEventListener('pointermove', (e) => {
+  if (!panelDrag) return;
+  councilPanel.style.left = `${Math.max(10, Math.min(window.innerWidth - 200, e.clientX - panelDrag.dx))}px`;
+  councilPanel.style.top = `${Math.max(10, Math.min(window.innerHeight - 120, e.clientY - panelDrag.dy))}px`;
+});
+window.addEventListener('pointerup', () => { panelDrag = null; });
 
 function openChat() {
   chatOpen = true;
@@ -1023,6 +1363,13 @@ async function handleUserMessage(text) {
   const raw = text.trim();
   const q = raw.toLowerCase();
   if (!q) return;
+
+  // --- Dual-Brain Council trigger: "thảo luận ...", "họp về ...", "bàn về ...", "phân tích ..." ---
+  const discussMatch = raw.match(/^(?:(?:eve|wall[-·\s]?e)\s+(?:ơi\s+)?)?(?:thảo\s+luận|họp(?:\s+nhóm)?|bàn\s+bạc|bàn\s+về|phản\s+biện|phân\s+tích)\s*(?:về\s+|chủ\s+đề\s*)?[:,-]?\s+(.+)$/i);
+  if (discussMatch) {
+    openCouncil(discussMatch[1].trim());
+    return;
+  }
 
   // --- Fast-path for unambiguous direct commands (instant & 100% accurate even with small 3B models) ---
   if (/(đi chơi|đi dạo|vòng vòng|tự do đi)/.test(q)) {
@@ -1423,10 +1770,17 @@ function setIgnoreMouse(ignore) {
 }
 
 function isOverChatBox(e) {
-  if (!chatOpen) return false;
-  const r = chatBox.getBoundingClientRect();
-  return e.clientX >= r.left - 6 && e.clientX <= r.right + 6 &&
-         e.clientY >= r.top - 6 && e.clientY <= r.bottom + 6;
+  if (chatOpen) {
+    const r = chatBox.getBoundingClientRect();
+    if (e.clientX >= r.left - 6 && e.clientX <= r.right + 6 &&
+        e.clientY >= r.top - 6 && e.clientY <= r.bottom + 6) return true;
+  }
+  if (councilOpen) {
+    const r = councilPanel.getBoundingClientRect();
+    if (e.clientX >= r.left - 6 && e.clientX <= r.right + 6 &&
+        e.clientY >= r.top - 6 && e.clientY <= r.bottom + 6) return true;
+  }
+  return false;
 }
 
 function updateNDC(e) {
@@ -1524,7 +1878,7 @@ window.addEventListener('dblclick', (e) => {
 });
 
 window.addEventListener('blur', () => {
-  if (!dragAgent && !chatOpen && !isRecording) setIgnoreMouse(true);
+  if (!dragAgent && !chatOpen && !councilOpen && !isRecording) setIgnoreMouse(true);
 });
 
 // --- Electron Tray & Global Hotkey IPC Commands ---
@@ -1533,6 +1887,9 @@ if (petBridge?.onCommand) {
     if (cmd && typeof cmd === 'object' && cmd.type === 'layout') {
       const pct = Math.round(THREE.MathUtils.clamp(cmd.primaryCenterFrac, 0.15, 0.85) * 1000) / 10;
       chatBox.style.left = `${pct}%`;
+      if (!panelDrag) {
+        councilPanel.style.left = `${Math.max(5, pct - 14)}%`;
+      }
       if (typeof cmd.primaryRightFrac === 'number') {
         primaryRightFrac = cmd.primaryRightFrac;
         for (const a of AGENTS) {
@@ -1566,6 +1923,7 @@ if (petBridge?.onCommand) {
     else if (cmd === 'gather') triggerGatherAndGreet();
     else if (cmd === 'wave-all') triggerWaveAll();
     else if (cmd === 'open-chat') openChat();
+    else if (cmd === 'open-council') openCouncil();
     else if (cmd === 'start-voice') startVoiceListening();
     else if (cmd === 'toggle-sound') {
       soundEnabled = !soundEnabled;

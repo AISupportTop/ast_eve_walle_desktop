@@ -7,7 +7,7 @@
 **Trợ lý thú cưng 3D tương tác trực tiếp trên màn hình Desktop Windows 10 / 11 (64-bit)**  
 *Nền trong suốt • Click xuyên qua vùng trống • Đa màn hình • Giọng đọc & Ra lệnh tiếng Việt • AI kép (LM Studio + Gemini)*
 
-[![Version](https://img.shields.io/badge/version-v0.2.1-00c8ff?style=for-the-badge)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v0.3.0-00c8ff?style=for-the-badge)](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20(64--bit)-0078D6?style=for-the-badge&logo=windows&logoColor=white)](#cài-đặt-nhanh-windows-10--11-64-bit)
 [![Electron](https://img.shields.io/badge/Electron-45-47848F?style=for-the-badge&logo=electron&logoColor=white)](electron/main.mjs)
 [![Three.js](https://img.shields.io/badge/Three.js-r170-000000?style=for-the-badge&logo=threedotjs&logoColor=white)](pet.html)
@@ -49,11 +49,10 @@ https://github.com/AISupportTop/ast_eve_walle_desktop/raw/master/video/WallE-EVE
 - **Gọi đúng tên nhân vật:** bấm chuột vào nhân vật hoặc nói `"EVE ơi"` / `"WALL·E ơi"` để nhân vật đó chào Sếp và hỗ trợ đúng chuyên môn.
 - **Giọng đọc tiếng Việt tự nhiên** tách câu dài thông minh (không cắt giữa câu), hàng đợi phát tuần tự và bộ nhớ đệm mượt mà.
 
-### 4. AI trò chuyện tự nhiên (LLM-First + Tìm kiếm Web RAG + 2 phương án dự phòng)
-- **Kiến trúc LLM-First + Tìm kiếm Web (RAG):** khi AI đang bật (`🟢`), mọi câu nói tự nhiên đều đi qua LLM để suy luận; với các câu hỏi kiến thức/tin tức/hướng dẫn, EVE tự tra cứu **DuckDuckGo + Wikipedia tiếng Việt** rồi tổng hợp thành câu trả lời súc tích (cấm lặp câu hỏi, tự lọc sạch mã JSON).
-- **Phương án 1 — LM Studio (Offline, khuyên dùng model nhẹ 1.5B–3B):** tự động phát hiện model đang chạy trên `http://127.0.0.1:1234`.
-- **Phương án 2 — Gemini API (0 MB RAM trên laptop):** dùng `gemini-2.5-flash-lite` cho tốc độ phản hồi cực nhanh.
-- **Chế độ Tự động (`LM Studio → Gemini`)** kèm **đèn trạng thái trực tiếp** trên thanh chat (`🟢 LM: ...` / `🟢 Gemini` / `⚪ AI tắt`) và nhớ 5–6 lượt hội thoại gần nhất.
+### 4. Phòng họp thảo luận Dual-Brain Council (`v0.3.0`) & AI kép
+- **2 nhân cách, 2 tư duy đối biện:** khi Sếp giao chủ đề (`thảo luận <chủ đề>`, `phân tích <chủ đề>`, hoặc bấm nút **🧠**), **EVE** *(Nhà chiến lược & Sáng tạo + Web RAG)* đề xuất góc nhìn cơ hội/xu hướng → **WALL·E** *(Kỹ sư thực tế & Phản biện)* soi rủi ro, chi phí & tính khả thi → cả hai **chốt kết luận + 3 bước hành động ngay**.
+- **Bảng Thảo Luận kính mờ nổi (Electron Glass Panel):** kéo di chuyển tự do trên màn hình, hiển thị từng thẻ thoại thời gian thực, đồng bộ diễn hoạt 3D + giọng đọc, có nút **💾 Lưu biên bản Markdown** (`Desktop\WALL-E-Meetings\`), **📋 Copy**, và **🔑 Key** mở nhanh `config.json`.
+- **AI kép ưu tiên Gemini → LM Studio:** khi có **Google Gemini API Key**, app ưu tiên Gemini (**0 MB RAM**, phản biện sắc bén, nhận diện âm thanh trực tiếp), tự fallback sang LM Studio nếu không có key.
 
 ---
 
@@ -61,6 +60,7 @@ https://github.com/AISupportTop/ast_eve_walle_desktop/raw/master/video/WallE-EVE
 
 | Nói / Gõ | Nhân vật xử lý | Hành động thực tế |
 | :--- | :---: | :--- |
+| `thảo luận <chủ đề>` / bấm nút **🧠** | Cả hai (Council) | Mở Phòng họp kính mờ: EVE chiến lược ↔ WALL·E phản biện → chốt 3 bước + lưu `.md` |
 | `EVE ơi` / `WALL·E ơi` | EVE / WALL·E | Chào Sếp, mở thanh chat & chờ lệnh |
 | `mở nhạc vui vui` / `nghe nhạc lofi chill` | EVE | Tự tìm & **phát ngay** video nhạc YouTube đầu tiên |
 | `tạm dừng nhạc` / `qua bài` / `tăng âm lượng` | EVE | Điều khiển media & âm lượng Windows |
@@ -154,7 +154,8 @@ Chi tiết đầy đủ xem tại **[CHANGELOG.md](CHANGELOG.md)**.
 
 | Phiên bản | Ngày | Nội dung chính |
 | :--- | :--- | :--- |
-| **`v0.2.1`** *(Hiện tại)* | 2026-12-01 | **Tự phát ngay video nhạc YouTube** (`play-youtube`), **tìm kiếm web thực tế (RAG: DuckDuckGo + Wikipedia tiếng Việt)** tổng hợp câu trả lời, kiến trúc **LLM-First** chống lặp & lọc sạch rò rỉ JSON, nâng cấp lọc ồn micro 16kHz + Gemini audio STT, tách câu TTS không cắt giữa chừng, và bộ **icon EVE + WALL·E + AI** (`.png`/`.ico`) cho Desktop/Tray/Installer. |
+| **`v0.3.0`** *(Hiện tại)* | 2026-12-01 | **Phòng họp thảo luận Dual-Brain Council:** tách 2 nhân cách & tư duy suy luận riêng (EVE Chiến lược/Sáng tạo + Web RAG ↔ WALL·E Thực tế/Phản biện → Chốt kết luận & 3 bước làm ngay), **Bảng Thảo Luận kính mờ Electron** kéo thả được, lưu biên bản Markdown (`Desktop\WALL-E-Meetings\`), copy 1 chạm, ưu tiên Gemini API (0 MB RAM) → LM Studio. |
+| **`v0.2.1`** | 2026-12-01 | **Tự phát ngay video nhạc YouTube** (`play-youtube`), **tìm kiếm web thực tế (RAG: DuckDuckGo + Wikipedia tiếng Việt)** tổng hợp câu trả lời, kiến trúc **LLM-First** chống lặp & lọc sạch rò rỉ JSON, nâng cấp lọc ồn micro 16kHz + Gemini audio STT, tách câu TTS không cắt giữa chừng, và bộ **icon EVE + WALL·E + AI** (`.png`/`.ico`) cho Desktop/Tray/Installer. |
 | **`v0.2.0`** | 2026-12-01 | Desktop Pet Electron trong suốt 2 màn hình, neo góc trên phải (EVE trên, WALL·E dưới), chu kỳ đi chơi 15 phút + 12 kịch bản đối thoại, giọng đọc tiếng Việt + ra lệnh Voice `Ctrl+Shift+Space`, WALL·E giám sát & cảnh báo laptop chủ động, EVE điều khiển nhạc/thời tiết, Dual AI (LM Studio + Gemini có nhớ hội thoại), đóng gói Win 10/11 64-bit (`build:win`) & `setup.ps1`. |
 | **`v0.1.0`** | 2026-11-30 | Trình xem 3D Three.js r170 (`viewer.html`), WALL·E rigged 4 clip + 4 skin + 4 biểu cảm, EVE procedural 4 clip, vá lỗi R01–R08, bộ test `check` 12/12 + unit tests + E2E. |
 | **`v0.3.0`** *(Dự kiến)* | Kế tiếp | Wake-word rảnh tay (`Hey EVE` / `WALL·E ơi`), tự im lặng khi mở game/phim fullscreen, skin & biểu cảm riêng cho EVE, tương tác nhặt vật thể thật trên desktop. |
