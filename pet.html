@@ -241,6 +241,107 @@
   .c-card.eve .c-role { color: #7ceeff; }
   .c-card.walle .c-role { color: #ffd073; }
   .c-card.summary .c-role { color: #86efac; }
+  .c-card.sources {
+    border-left-color: #38bdf8;
+    background: rgba(14, 165, 233, 0.1);
+    font-size: 12px;
+  }
+  .c-card.sources .c-role { color: #7dd3fc; }
+  .c-link {
+    display: block;
+    color: #7ee7ff;
+    text-decoration: none;
+    padding: 3px 0;
+    word-break: break-word;
+    cursor: pointer;
+  }
+  .c-link:hover { text-decoration: underline; color: #bae6fd; }
+  .c-inline-link {
+    color: #7ee7ff;
+    text-decoration: underline;
+    cursor: pointer;
+    word-break: break-all;
+  }
+  .c-hist-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.06);
+    font-size: 12px;
+  }
+  .c-hist-tabs {
+    display: flex;
+    gap: 5px;
+  }
+  .c-hist-tab {
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.06);
+    color: #cde7f8;
+    border-radius: 8px;
+    padding: 3px 8px;
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .c-hist-tab.active {
+    background: rgba(95, 231, 255, 0.24);
+    border-color: rgba(95, 231, 255, 0.65);
+    color: #ffffff;
+    font-weight: 700;
+  }
+  .c-hist-date {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #93c5fd;
+    margin-top: 6px;
+    padding: 2px 4px;
+  }
+  .c-hist-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    cursor: pointer;
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+  .c-hist-item:hover {
+    background: rgba(95, 231, 255, 0.14);
+    border-color: rgba(95, 231, 255, 0.45);
+  }
+  .c-hist-main { flex: 1; min-width: 0; }
+  .c-hist-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #eef8ff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .c-hist-meta {
+    font-size: 11px;
+    color: #94b8cf;
+    margin-top: 2px;
+  }
+  .c-hist-del {
+    border: none;
+    background: rgba(255, 255, 255, 0.07);
+    color: #94a3b8;
+    border-radius: 6px;
+    padding: 3px 6px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .c-hist-del:hover { background: rgba(239, 68, 68, 0.35); color: #fecaca; }
+  .council-tools button.active {
+    background: rgba(95, 231, 255, 0.28);
+    border-color: rgba(95, 231, 255, 0.7);
+  }
   #councilForm {
     display: flex;
     gap: 7px;
@@ -289,6 +390,7 @@
   <div id="councilHeader">
     <div id="councilTitle">🧠 Phòng họp EVE &amp; WALL·E</div>
     <div class="council-tools">
+      <button type="button" id="cHistBtn" title="Xem nhật ký hội thoại theo ngày / số lần">🗂 Nhật ký</button>
       <button type="button" id="cKeyBtn" title="Mở config.json để dán Google Gemini API Key">🔑 Key</button>
       <button type="button" id="cSaveBtn" title="Lưu biên bản Markdown ra Desktop">💾 Lưu</button>
       <button type="button" id="cCopyBtn" title="Copy biên bản">📋</button>
@@ -296,7 +398,7 @@
     </div>
   </div>
   <div id="councilLog">
-    <div class="c-card status">Giao một chủ đề bất kỳ bên dưới — <b>EVE</b> (Chiến lược &amp; Sáng tạo) và <b>WALL·E</b> (Thực tế &amp; Phản biện) sẽ cùng trao đổi và chốt 3 bước làm ngay cho Sếp!</div>
+    <div class="c-card status">Giao một chủ đề bất kỳ bên dưới — <b>EVE</b> (Chiến lược &amp; Sáng tạo) và <b>WALL·E</b> (Thực tế &amp; Phản biện) sẽ thảo luận ngắn gọn bằng gạch đầu dòng, kèm link nguồn web xác thực và tự động lưu nhật ký cho Sếp!</div>
   </div>
   <form id="councilForm" autocomplete="off">
     <input id="councilInput" type="text" placeholder="Nhập chủ đề để EVE &amp; WALL·E thảo luận…" />
@@ -333,6 +435,7 @@ const councilLog = document.getElementById('councilLog');
 const councilForm = document.getElementById('councilForm');
 const councilInput = document.getElementById('councilInput');
 const councilSend = document.getElementById('councilSend');
+const cHistBtn = document.getElementById('cHistBtn');
 const cKeyBtn = document.getElementById('cKeyBtn');
 const cSaveBtn = document.getElementById('cSaveBtn');
 const cCopyBtn = document.getElementById('cCopyBtn');
@@ -415,12 +518,12 @@ async function pumpSpeechQueue() {
         const audio = new Audio(dataUrl);
         currentAudio = audio;
         if (who === 'eve') {
-          audio.playbackRate = 1.18;
+          audio.playbackRate = 1.15;
           audio.preservesPitch = true;
         } else {
-          // Clean native resampler (zero distortion): warm, lower tone distinct from EVE
-          audio.playbackRate = 0.92;
-          audio.preservesPitch = false;
+          // Natural, steady, distortion-free voice for WALL·E (preservesPitch=true avoids robotic artifacts)
+          audio.playbackRate = 0.98;
+          audio.preservesPitch = true;
         }
         audio.volume = 0.92;
         audio.onended = resolve;
@@ -433,8 +536,8 @@ async function pumpSpeechQueue() {
         const utter = new SpeechSynthesisUtterance(clean);
         utter.lang = cachedViVoice?.lang || 'vi-VN';
         if (cachedViVoice) utter.voice = cachedViVoice;
-        utter.pitch = who === 'walle' ? 0.86 : 1.32;
-        utter.rate = who === 'eve' ? 1.2 : 1.12;
+        utter.pitch = who === 'walle' ? 0.95 : 1.18;
+        utter.rate = who === 'eve' ? 1.15 : 1.0;
         utter.volume = 0.85;
         utter.onend = resolve;
         utter.onerror = resolve;
@@ -447,9 +550,26 @@ async function pumpSpeechQueue() {
   if (speechQueue.length) pumpSpeechQueue();
 }
 
+function sanitizeForSpeech(rawText) {
+  return String(rawText || '')
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/\bwww\.\S+/gi, '')
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE00}-\u{FE0F}\u{200D}\u{20E3}]/gu, '')
+    .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[*_`~#>|[\]]+/g, ' ')
+    .replace(/^\s*[-•▪▫‣◦–—]+\s*/gm, '')
+    .replace(/^\s*\d+[.)]\s*/gm, '')
+    .replace(/[•▪▫‣◦·]/g, ' ')
+    .replace(/\s*[\r\n]+\s*/g, '. ')
+    .replace(/\.{2,}/g, '.')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function speakText(who, rawText) {
   if (!soundEnabled) return;
-  const clean = rawText.replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, '').replace(/\s+/g, ' ').trim();
+  const clean = sanitizeForSpeech(rawText);
   if (!clean) return;
   // Split long answers into <=165 char sentence chunks so TTS never truncates smart replies
   const sentences = clean.match(/[^.!?]+[.!?]?/g) || [clean];
@@ -1095,13 +1215,18 @@ async function refreshAIStatus({ announce = false } = {}) {
 let councilOpen = false;
 let councilBusy = false;
 let lastMeeting = null;
+let historyOpen = false;
+let historyGroupMode = 'date'; // 'date' | 'session'
 
 function openCouncil(prefillTopic = '') {
   councilOpen = true;
   councilPanel.classList.add('open');
   setIgnoreMouse(false);
   refreshAIStatus();
+  refreshHistoryBadge();
   if (prefillTopic) {
+    historyOpen = false;
+    cHistBtn.classList.remove('active');
     councilInput.value = prefillTopic;
     runCouncilTopic(prefillTopic);
   } else {
@@ -1116,6 +1241,33 @@ function closeCouncil() {
   if (!chatOpen && !dragAgent) setIgnoreMouse(true);
 }
 
+function appendRichText(container, text) {
+  const str = String(text || '');
+  const urlRe = /(https?:\/\/[^\s)<>]+)/gi;
+  let lastIdx = 0;
+  let m;
+  while ((m = urlRe.exec(str))) {
+    if (m.index > lastIdx) {
+      container.appendChild(document.createTextNode(str.slice(lastIdx, m.index)));
+    }
+    const url = m[1].replace(/[.,;!?]+$/, '');
+    const a = document.createElement('a');
+    a.className = 'c-inline-link';
+    a.href = '#';
+    a.textContent = url;
+    a.title = 'Mở liên kết trên trình duyệt';
+    a.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      runPetAction({ type: 'open-url', url });
+    });
+    container.appendChild(a);
+    lastIdx = m.index + url.length;
+  }
+  if (lastIdx < str.length) {
+    container.appendChild(document.createTextNode(str.slice(lastIdx)));
+  }
+}
+
 function appendCouncilCard(cls, roleLabel, text) {
   const card = document.createElement('div');
   card.className = `c-card ${cls}`;
@@ -1126,11 +1278,158 @@ function appendCouncilCard(cls, roleLabel, text) {
     card.appendChild(r);
   }
   const body = document.createElement('div');
-  body.textContent = text;
+  appendRichText(body, text);
   card.appendChild(body);
   councilLog.appendChild(card);
   councilLog.scrollTop = councilLog.scrollHeight;
   return card;
+}
+
+function appendSourcesCard(sources) {
+  if (!Array.isArray(sources) || !sources.length) return;
+  const card = document.createElement('div');
+  card.className = 'c-card sources';
+  const r = document.createElement('div');
+  r.className = 'c-role';
+  r.textContent = '🔗 Nguồn web dẫn chứng (bấm để mở)';
+  card.appendChild(r);
+  for (const src of sources) {
+    if (!src?.url) continue;
+    const a = document.createElement('a');
+    a.className = 'c-link';
+    a.href = '#';
+    let host = '';
+    try { host = new URL(src.url).hostname.replace(/^www\./, ''); } catch { /* ignore */ }
+    a.textContent = `↗ ${src.title || host || src.url}${host ? ` (${host})` : ''}`;
+    a.title = src.url;
+    a.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      runPetAction({ type: 'open-url', url: src.url });
+    });
+    card.appendChild(a);
+  }
+  councilLog.appendChild(card);
+  councilLog.scrollTop = councilLog.scrollHeight;
+}
+
+function renderMeeting(meeting) {
+  if (!meeting) return;
+  historyOpen = false;
+  cHistBtn.classList.remove('active');
+  lastMeeting = meeting;
+  councilLog.innerHTML = '';
+
+  const banner = document.createElement('div');
+  banner.className = 'c-topic';
+  const badge = meeting.sessionNo ? `Lần #${meeting.sessionNo} · ` : '';
+  const timeTxt = meeting.timestamp ? ` (${meeting.timestamp})` : '';
+  banner.textContent = `📌 ${badge}${meeting.topic}${timeTxt}`;
+  councilLog.appendChild(banner);
+
+  const eveTag = meeting.usedSearch ? '🤍 EVE · Chiến lược & Sáng tạo (🌐 Web)' : '🤍 EVE · Chiến lược & Sáng tạo';
+  appendCouncilCard('eve', eveTag, meeting.eve || '');
+  appendCouncilCard('walle', '💛 WALL·E · Thực tế & Phản biện', meeting.walle || '');
+  appendCouncilCard('summary', '✅ Kết luận & 3 bước hành động', meeting.summary || '');
+  appendSourcesCard(meeting.sources);
+  councilLog.scrollTop = 0;
+}
+
+async function refreshHistoryBadge() {
+  if (!petBridge?.listHistory) return;
+  const res = await petBridge.listHistory();
+  if (res?.ok) {
+    cHistBtn.textContent = res.total > 0 ? `🗂 Nhật ký (${res.total})` : '🗂 Nhật ký';
+  }
+}
+
+async function renderHistoryView() {
+  if (!petBridge?.listHistory) return;
+  historyOpen = true;
+  cHistBtn.classList.add('active');
+  const res = await petBridge.listHistory();
+  const items = res?.items || [];
+  cHistBtn.textContent = items.length > 0 ? `🗂 Nhật ký (${items.length})` : '🗂 Nhật ký';
+
+  councilLog.innerHTML = '';
+  const bar = document.createElement('div');
+  bar.className = 'c-hist-bar';
+  const lbl = document.createElement('span');
+  lbl.textContent = `🗂 Nhật ký (${items.length} lần)`;
+  bar.appendChild(lbl);
+
+  const tabs = document.createElement('div');
+  tabs.className = 'c-hist-tabs';
+  const dateBtn = document.createElement('button');
+  dateBtn.type = 'button';
+  dateBtn.className = `c-hist-tab${historyGroupMode === 'date' ? ' active' : ''}`;
+  dateBtn.textContent = '📅 Theo ngày';
+  dateBtn.addEventListener('click', () => { historyGroupMode = 'date'; renderHistoryView(); });
+
+  const sessBtn = document.createElement('button');
+  sessBtn.type = 'button';
+  sessBtn.className = `c-hist-tab${historyGroupMode === 'session' ? ' active' : ''}`;
+  sessBtn.textContent = '🔢 Theo số lần';
+  sessBtn.addEventListener('click', () => { historyGroupMode = 'session'; renderHistoryView(); });
+
+  tabs.appendChild(dateBtn);
+  tabs.appendChild(sessBtn);
+  bar.appendChild(tabs);
+  councilLog.appendChild(bar);
+
+  if (!items.length) {
+    appendCouncilCard('status', '', 'Chưa có cuộc thảo luận nào được lưu. Sếp nhập chủ đề bên dưới để EVE & WALL·E bắt đầu nhé!');
+    return;
+  }
+
+  const makeRow = (it) => {
+    const row = document.createElement('div');
+    row.className = 'c-hist-item';
+    const main = document.createElement('div');
+    main.className = 'c-hist-main';
+    const title = document.createElement('div');
+    title.className = 'c-hist-title';
+    title.textContent = `#${it.sessionNo || '?'} · ${it.topic}`;
+    const meta = document.createElement('div');
+    meta.className = 'c-hist-meta';
+    const srcCount = Array.isArray(it.sources) && it.sources.length ? ` · 🔗 ${it.sources.length} nguồn` : '';
+    meta.textContent = `${it.timeLabel || ''} · ${it.dateLabel || it.timestamp || ''}${srcCount}`;
+    main.appendChild(title);
+    main.appendChild(meta);
+    row.appendChild(main);
+
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'c-hist-del';
+    del.textContent = '✕';
+    del.title = 'Xóa mục này khỏi nhật ký';
+    del.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      await petBridge.deleteHistory({ id: it.id });
+      renderHistoryView();
+    });
+    row.appendChild(del);
+
+    row.addEventListener('click', () => renderMeeting(it));
+    return row;
+  };
+
+  if (historyGroupMode === 'date') {
+    const groups = new Map();
+    for (const it of items) {
+      const k = it.dateLabel || (it.timestamp ? String(it.timestamp).split(' ').pop() : 'Khác');
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(it);
+    }
+    for (const [dateLabel, list] of groups.entries()) {
+      const hdr = document.createElement('div');
+      hdr.className = 'c-hist-date';
+      hdr.textContent = `📅 Ngày ${dateLabel} (${list.length} lần)`;
+      councilLog.appendChild(hdr);
+      for (const it of list) councilLog.appendChild(makeRow(it));
+    }
+  } else {
+    for (const it of items) councilLog.appendChild(makeRow(it));
+  }
 }
 
 function removeCouncilStatusCards() {
@@ -1141,6 +1440,8 @@ async function runCouncilTopic(topic) {
   const clean = String(topic || '').trim();
   if (!clean || councilBusy || !petBridge?.startDiscussion) return;
   councilBusy = true;
+  historyOpen = false;
+  cHistBtn.classList.remove('active');
   councilSend.disabled = true;
   councilInput.value = '';
   lastMeeting = null;
@@ -1179,7 +1480,7 @@ if (petBridge?.onDiscussStep) {
     }
     if (step.stage === 'eve') {
       removeCouncilStatusCards();
-      const tag = step.usedSearch ? '🤍 EVE · Chiến lược & Sáng tạo (🌐 Web RAG)' : '🤍 EVE · Chiến lược & Sáng tạo';
+      const tag = step.usedSearch ? '🤍 EVE · Chiến lược & Sáng tạo (🌐 Web)' : '🤍 EVE · Chiến lược & Sáng tạo';
       appendCouncilCard('eve', tag, step.text);
       const eve = getAgent('eve');
       if (eve) {
@@ -1201,6 +1502,7 @@ if (petBridge?.onDiscussStep) {
     if (step.stage === 'summary') {
       removeCouncilStatusCards();
       appendCouncilCard('summary', '✅ Kết luận & 3 bước hành động', step.text);
+      appendSourcesCard(step.sources);
       const eve = getAgent('eve');
       if (eve) eve.playClip('EveWave', { oneshot: true });
       const walle = getAgent('walle');
@@ -1210,7 +1512,8 @@ if (petBridge?.onDiscussStep) {
     }
     if (step.stage === 'done' && step.result) {
       lastMeeting = step.result;
-      showStatusToast(`✅ Hoàn tất thảo luận (${step.result.provider})! Bấm 💾 Lưu để ghi biên bản.`, 3500);
+      refreshHistoryBadge();
+      showStatusToast(`✅ Hoàn tất lần #${step.result.sessionNo || ''} (${step.result.provider}) — Đã tự lưu vào Nhật ký!`, 3500);
     }
   });
 }
@@ -1218,6 +1521,18 @@ if (petBridge?.onDiscussStep) {
 councilForm.addEventListener('submit', (e) => {
   e.preventDefault();
   runCouncilTopic(councilInput.value);
+});
+cHistBtn.addEventListener('click', () => {
+  if (historyOpen) {
+    historyOpen = false;
+    cHistBtn.classList.remove('active');
+    if (lastMeeting) renderMeeting(lastMeeting);
+    else {
+      councilLog.innerHTML = '<div class="c-card status">Giao một chủ đề bất kỳ bên dưới để <b>EVE</b> và <b>WALL·E</b> cùng thảo luận!</div>';
+    }
+  } else {
+    renderHistoryView();
+  }
 });
 cCloseBtn.addEventListener('click', closeCouncil);
 cKeyBtn.addEventListener('click', () => petBridge?.openConfig?.());
@@ -1238,9 +1553,12 @@ cCopyBtn.addEventListener('click', async () => {
     showStatusToast('Chưa có kết quả thảo luận để copy.', 2000);
     return;
   }
-  const md = `# ${lastMeeting.topic}\n\n**EVE (Chiến lược):** ${lastMeeting.eve}\n\n**WALL·E (Phản biện):** ${lastMeeting.walle}\n\n**Kết luận:**\n${lastMeeting.summary}`;
+  const srcTxt = Array.isArray(lastMeeting.sources) && lastMeeting.sources.length
+    ? `\n\n🔗 Nguồn tham khảo:\n${lastMeeting.sources.map((s) => `• ${s.title}: ${s.url}`).join('\n')}`
+    : '';
+  const txt = `📌 ${lastMeeting.topic}\n\n🤍 EVE (Chiến lược):\n${lastMeeting.eve}\n\n💛 WALL·E (Phản biện):\n${lastMeeting.walle}\n\n✅ Kết luận:\n${lastMeeting.summary}${srcTxt}`;
   try {
-    await navigator.clipboard.writeText(md);
+    await navigator.clipboard.writeText(txt);
     showStatusToast('📋 Đã copy toàn bộ biên bản thảo luận!', 2200);
   } catch { /* ignore */ }
 });

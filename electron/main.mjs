@@ -380,23 +380,81 @@ ipcMain.on('pet:ignore-mouse', (_event, ignore) => {
   }
 });
 
-// --- Natural Vietnamese TTS (Google TTS MP3 with in-memory LRU cache) ---
+// --- Natural Vietnamese TTS (Google TTS MP3 with retry + fallback client + LRU cache) ---
 const ttsCache = new Map();
+
+function sanitizeSpeechText(text) {
+  return String(text || '')
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/\bwww\.\S+/gi, '')
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE00}-\u{FE0F}\u{200D}\u{20E3}]/gu, '')
+    .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[*_`~#>|[\]]+/g, ' ')
+    .replace(/^\s*[-•▪▫‣◦–—]+\s*/gm, '')
+    .replace(/^\s*\d+[.)]\s*/gm, '')
+    .replace(/[•▪▫‣◦·]/g, ' ')
+    .replace(/\s*[\r\n]+\s*/g, '. ')
+    .replace(/\.{2,}/g, '.')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cleanDisplayText(text) {
+  return String(text || '')
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/(^|\s)\*([^*\n]+)\*(?=\s|[.,!?;:]|$)/g, '$1$2')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^\s*#{1,6}\s*/gm, '')
+    .replace(/^\s*[-*]\s+/gm, '• ')
+    .replace(/~~([^~]+)~~/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 async function fetchVietnameseTTS(text) {
-  const clean = String(text || '').replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, '').replace(/\s+/g, ' ').trim();
+  const clean = sanitizeSpeechText(text);
   if (!clean) return null;
   const clipped = clean.slice(0, 180);
   if (ttsCache.has(clipped)) return ttsCache.get(clipped);
-  const url = 'https://translate.google.com/translate_tts?ie=UTF-8&tl=vi&client=tw-ob&q=' + encodeURIComponent(clipped);
-  const resp = await fetch(url, {
-    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
-  });
-  if (!resp.ok) throw new Error('TTS HTTP ' + resp.status);
-  const buf = Buffer.from(await resp.arrayBuffer());
-  const dataUrl = 'data:audio/mpeg;base64,' + buf.toString('base64');
-  if (ttsCache.size > 60) ttsCache.delete(ttsCache.keys().next().value);
-  ttsCache.set(clipped, dataUrl);
-  return dataUrl;
+
+  const endpoints = [
+    'https://translate.google.com/translate_tts?ie=UTF-8&tl=vi&client=tw-ob&q=' + encodeURIComponent(clipped),
+    'https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=vi&client=gtx&q=' + encodeURIComponent(clipped),
+  ];
+
+  let lastErr = null;
+  for (let i = 0; i < endpoints.length; i++) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const resp = await fetch(endpoints[i], {
+        signal: controller.signal,
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+      });
+      clearTimeout(timer);
+      if (!resp.ok) {
+        lastErr = new Error('TTS HTTP ' + resp.status);
+        await new Promise((r) => setTimeout(r, 220));
+        continue;
+      }
+      const buf = Buffer.from(await resp.arrayBuffer());
+      if (buf.length < 256) {
+        lastErr = new Error('TTS empty payload');
+        continue;
+      }
+      const dataUrl = 'data:audio/mpeg;base64,' + buf.toString('base64');
+      if (ttsCache.size > 80) ttsCache.delete(ttsCache.keys().next().value);
+      ttsCache.set(clipped, dataUrl);
+      return dataUrl;
+    } catch (err) {
+      lastErr = err;
+      await new Promise((r) => setTimeout(r, 220));
+    }
+  }
+  throw lastErr || new Error('TTS failed');
 }
 
 ipcMain.handle('pet:tts', async (_event, { text }) => {
@@ -664,6 +722,19 @@ function stripHtml(html) {
     .trim();
 }
 
+function unwrapDdgUrl(rawHref) {
+  let href = String(rawHref || '').replace(/&amp;/g, '&').trim();
+  if (!href) return '';
+  if (href.startsWith('//')) href = 'https:' + href;
+  try {
+    const u = new URL(href);
+    const uddg = u.searchParams.get('uddg');
+    if (uddg && /^https?:\/\//i.test(uddg)) return uddg;
+    if (/^https?:\/\//i.test(href) && !/duckduckgo\.com/i.test(u.hostname)) return href;
+  } catch { /* ignore */ }
+  return '';
+}
+
 async function searchDuckDuckGo(query) {
   try {
     const controller = new AbortController();
@@ -679,19 +750,24 @@ async function searchDuckDuckGo(query) {
     clearTimeout(timer);
     if (!r.ok) return [];
     const html = await r.text();
-    const snippets = [];
-    const titleRe = /class="result__a"[^>]*>([\s\S]*?)<\/a>/gi;
+    const items = [];
+    const linkRe = /class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
     const snipRe = /class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi;
-    const titles = [];
+    const links = [];
     let m;
-    while ((m = titleRe.exec(html)) && titles.length < 4) titles.push(stripHtml(m[1]));
+    while ((m = linkRe.exec(html)) && links.length < 4) {
+      links.push({ url: unwrapDdgUrl(m[1]), title: stripHtml(m[2]) });
+    }
     let idx = 0;
-    while ((m = snipRe.exec(html)) && snippets.length < 4) {
-      const s = stripHtml(m[1]);
-      if (s) snippets.push(`${titles[idx] ? titles[idx] + ': ' : ''}${s}`);
+    while ((m = snipRe.exec(html)) && items.length < 4) {
+      const snippet = stripHtml(m[1]);
+      const info = links[idx] || { url: '', title: '' };
+      if (snippet || info.title) {
+        items.push({ title: info.title || 'Nguồn web', snippet, url: info.url });
+      }
       idx++;
     }
-    return snippets;
+    return items;
   } catch {
     return [];
   }
@@ -707,16 +783,34 @@ async function searchWikipediaVi(query) {
     if (!r.ok) return [];
     const j = await r.json();
     const list = j?.query?.search || [];
-    return list.map((item) => `Wikipedia (${item.title}): ${stripHtml(item.snippet)}`);
+    return list.map((item) => ({
+      title: `Wikipedia: ${item.title}`,
+      snippet: stripHtml(item.snippet),
+      url: `https://vi.wikipedia.org/wiki/${encodeURIComponent(String(item.title || '').replace(/\s+/g, '_'))}`,
+    }));
   } catch {
     return [];
   }
 }
 
-async function liveWebSearch(query) {
+async function liveWebSearchRich(query) {
   const [ddg, wiki] = await Promise.all([searchDuckDuckGo(query), searchWikipediaVi(query)]);
-  const merged = [...ddg.slice(0, 3), ...wiki.slice(0, 2)].filter(Boolean);
-  return merged.slice(0, 4);
+  const merged = [...ddg.slice(0, 3), ...wiki.slice(0, 2)].filter((x) => x && (x.snippet || x.title));
+  const seen = new Set();
+  const dedup = [];
+  for (const item of merged) {
+    const key = item.url || item.title;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    dedup.push(item);
+    if (dedup.length >= 4) break;
+  }
+  return dedup;
+}
+
+async function liveWebSearch(query) {
+  const rich = await liveWebSearchRich(query);
+  return rich.map((x) => `${x.title}: ${x.snippet}`);
 }
 
 function shouldAutoWebSearch(text) {
@@ -759,13 +853,15 @@ function buildAgentSystemPrompt(extraContext = '') {
 }
 
 function stripLeakedJson(text) {
-  return String(text || '')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/\{[^{}]*"type"\s*:\s*"[^"]+"[^{}]*\}/g, ' ')
-    .replace(/\{[\s\S]*?\}/g, ' ')
-    .replace(/^\s*"?reply"?\s*:\s*/i, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return cleanDisplayText(
+    String(text || '')
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/\{[^{}]*"type"\s*:\s*"[^"]+"[^{}]*\}/g, ' ')
+      .replace(/\{[\s\S]*?\}/g, ' ')
+      .replace(/^\s*"?reply"?\s*:\s*/i, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
 }
 
 function parseAgentResponse(rawText, fallbackWho = 'eve') {
@@ -1024,69 +1120,156 @@ ipcMain.handle('pet:open-config', async () => {
   return { ok: true, path: getConfigPath() };
 });
 
+function getHistoryPath() {
+  return path.join(app.getPath('userData'), 'council-history.json');
+}
+
+function loadCouncilHistory() {
+  try {
+    const p = getHistoryPath();
+    if (!fs.existsSync(p)) return { lastSessionNo: 0, items: [] };
+    const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
+    if (Array.isArray(raw)) {
+      return { lastSessionNo: raw.length, items: raw };
+    }
+    const items = Array.isArray(raw?.items) ? raw.items : [];
+    const lastSessionNo = Number(raw?.lastSessionNo) || items.reduce((m, x) => Math.max(m, Number(x?.sessionNo) || 0), 0);
+    return { lastSessionNo, items };
+  } catch {
+    return { lastSessionNo: 0, items: [] };
+  }
+}
+
+function saveCouncilHistory(data) {
+  try {
+    const p = getHistoryPath();
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, JSON.stringify(data, null, 2), 'utf8');
+  } catch { /* ignore */ }
+}
+
+function appendCouncilHistory(entry) {
+  const store = loadCouncilHistory();
+  const nextNo = store.lastSessionNo + 1;
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const dateKey = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const dateLabel = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  const timeLabel = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const item = {
+    id: `${Date.now()}-${nextNo}`,
+    sessionNo: nextNo,
+    dateKey,
+    dateLabel,
+    timeLabel,
+    ...entry,
+  };
+  store.lastSessionNo = nextNo;
+  store.items.unshift(item);
+  if (store.items.length > 200) store.items.length = 200;
+  saveCouncilHistory(store);
+  return item;
+}
+
+ipcMain.handle('pet:list-history', async () => {
+  const store = loadCouncilHistory();
+  return { ok: true, total: store.items.length, lastSessionNo: store.lastSessionNo, items: store.items };
+});
+
+ipcMain.handle('pet:delete-history', async (_event, { id, clearAll } = {}) => {
+  const store = loadCouncilHistory();
+  if (clearAll) {
+    store.items = [];
+  } else if (id) {
+    store.items = store.items.filter((x) => x.id !== id);
+  }
+  saveCouncilHistory(store);
+  return { ok: true, total: store.items.length, items: store.items };
+});
+
 ipcMain.handle('pet:discuss', async (_event, { topic }) => {
   const cleanTopic = String(topic || '').trim();
   if (!cleanTopic) return { ok: false, error: 'Chưa có chủ đề thảo luận.' };
   const nowStr = new Date().toLocaleString('vi-VN');
 
-  sendDiscussStep({ stage: 'searching', topic: cleanTopic, message: 'EVE đang tra cứu nhanh dữ liệu web…' });
-  const hits = await liveWebSearch(cleanTopic);
-  const webCtx = hits.length ? `\n\n[Dữ liệu tìm kiếm web mới nhất]\n${hits.map((h, i) => `${i + 1}. ${h}`).join('\n')}` : '';
+  sendDiscussStep({ stage: 'searching', topic: cleanTopic, message: '🌐 EVE đang tra cứu nhanh nguồn web xác thực…' });
+  const richHits = await liveWebSearchRich(cleanTopic);
+  const sources = richHits.filter((h) => h.url).map((h) => ({ title: h.title, url: h.url }));
+  const webCtx = richHits.length
+    ? `\n\n[Dữ liệu web xác thực mới nhất]\n${richHits.map((h, i) => `${i + 1}. ${h.title}: ${h.snippet}${h.url ? ` (${h.url})` : ''}`).join('\n')}`
+    : '';
 
   // Round 1: EVE (Strategist, Creative, Opportunity & Vision)
-  sendDiscussStep({ stage: 'thinking', who: 'eve', message: 'EVE đang phân tích chiến lược & ý tưởng…' });
+  sendDiscussStep({ stage: 'thinking', who: 'eve', message: '🤍 EVE đang phân tích chiến lược & ý tưởng…' });
   const eveSys = [
     `Thời gian: ${nowStr}.`,
-    'Bạn là EVE — trợ lý AI có tính cách sắc sảo, sáng tạo, tư duy chiến lược và nhìn bức tranh lớn.',
-    'Nhiệm vụ: mở đầu cuộc thảo luận với WALL-E về chủ đề Sếp giao. Hãy nêu góc nhìn cơ hội, xu hướng, ý tưởng đột phá hoặc hướng đi tối ưu.',
-    'Yêu cầu: viết tiếng Việt tự nhiên, 2-4 câu sắc bén, KHÔNG lặp lại câu hỏi, KHÔNG dùng markdown rườm rà, gọi người dùng là Sếp.',
+    'Bạn là EVE — trợ lý AI sắc sảo, sáng tạo, tư duy chiến lược.',
+    'Nhiệm vụ: mở đầu cuộc thảo luận với WALL-E về chủ đề Sếp giao bằng góc nhìn cơ hội, xu hướng hoặc giải pháp đột phá.',
+    'QUY TẮC ĐỊNH DẠNG BẮT BUỘC:',
+    '- Ngắn gọn, đủ ý: chỉ viết đúng 2 đến 3 gạch đầu dòng ngắn (mỗi ý 1 câu, bắt đầu bằng "• ").',
+    '- Dùng vài emoji tự nhiên cho sinh động (vd: 💡, 🚀, ✨).',
+    '- TUYỆT ĐỐI KHÔNG dùng ký hiệu Markdown như **, *, #, `, __.',
+    '- KHÔNG lặp lại câu hỏi; gọi người dùng là Sếp. Nếu có số liệu/thông tin từ [Dữ liệu web], bám sát và không bịa link.',
   ].join('\n');
-  const eveRes = await callTextLLM(eveSys, `Chủ đề Sếp giao: ${cleanTopic}${webCtx}`, 260);
+  const eveRes = await callTextLLM(eveSys, `Chủ đề Sếp giao: ${cleanTopic}${webCtx}`, 220);
   if (!eveRes) {
     sendDiscussStep({ stage: 'error', message: 'Chưa kết nối được AI! Sếp hãy nhập Gemini API Key trong config.json hoặc bật LM Studio Server.' });
     return { ok: false, error: 'no-ai' };
   }
-  sendDiscussStep({ stage: 'eve', text: eveRes.text, provider: eveRes.provider, usedSearch: hits.length > 0 });
+  const eveText = cleanDisplayText(eveRes.text);
+  sendDiscussStep({ stage: 'eve', text: eveText, provider: eveRes.provider, usedSearch: richHits.length > 0 });
 
   // Round 2: WALL·E (Pragmatist, Engineer, Risks, Cost & Feasibility)
-  sendDiscussStep({ stage: 'thinking', who: 'walle', message: 'WALL·E đang phản biện thực tế & soi rủi ro…' });
+  sendDiscussStep({ stage: 'thinking', who: 'walle', message: '💛 WALL·E đang phản biện thực tế & soi rủi ro…' });
   const walleSys = [
     `Thời gian: ${nowStr}.`,
-    'Bạn là WALL-E — trợ lý AI có tính cách điềm đạm, thực tế, tỉ mỉ, thiên về kỹ thuật, chi phí và tính khả thi.',
-    'Nhiệm vụ: đọc ý kiến của EVE và PHẢN BIỆN CÓ XÂY DỰNG. Chỉ ra điểm rủi ro, chi phí/thời gian hoặc lỗ hổng mà EVE chưa nhắc tới, và đề xuất cách làm thực tế, chắc chắn hơn.',
-    'Yêu cầu: viết tiếng Việt tự nhiên, 2-4 câu thực tế, đối thoại trực tiếp với EVE và Sếp, KHÔNG lặp lại nguyên văn ý EVE.',
+    'Bạn là WALL-E — trợ lý AI điềm đạm, thực tế, tỉ mỉ, thiên về kỹ thuật, chi phí và tính khả thi.',
+    'Nhiệm vụ: đọc ý kiến của EVE và phản biện có xây dựng — chỉ ra rủi ro, chi phí/thời gian hoặc cách làm thực tế hơn.',
+    'QUY TẮC ĐỊNH DẠNG BẮT BUỘC:',
+    '- Ngắn gọn, đủ ý: chỉ viết đúng 2 đến 3 gạch đầu dòng ngắn (mỗi ý 1 câu, bắt đầu bằng "• ").',
+    '- Dùng vài emoji tự nhiên cho sinh động (vd: 🔧, ⚠️, 💰).',
+    '- TUYỆT ĐỐI KHÔNG dùng ký hiệu Markdown như **, *, #, `, __.',
+    '- Đối thoại trực tiếp với EVE và Sếp, KHÔNG lặp lại ý EVE.',
   ].join('\n');
-  const wallePrompt = `Chủ đề Sếp giao: ${cleanTopic}\n\nÝ kiến của EVE:\n"${eveRes.text}"\n\nHãy phản biện thực tế và bổ sung góc nhìn kỹ thuật/rủi ro của WALL-E.`;
-  const walleRes = await callTextLLM(walleSys, wallePrompt, 260);
-  const walleText = walleRes?.text || 'WALL·E đồng ý hướng của EVE, nhưng Sếp nên thử nghiệm quy mô nhỏ trước để kiểm soát thời gian và rủi ro nhé!';
+  const wallePrompt = `Chủ đề Sếp giao: ${cleanTopic}\n\nÝ kiến của EVE:\n${eveText}${webCtx}\n\nHãy phản biện thực tế ngắn gọn bằng 2-3 gạch đầu dòng.`;
+  const walleRes = await callTextLLM(walleSys, wallePrompt, 220);
+  const walleText = cleanDisplayText(
+    walleRes?.text || '• 🔧 Ý tưởng của EVE hay, nhưng Sếp nên thử nghiệm quy mô nhỏ trước để kiểm soát chi phí và rủi ro nhé!'
+  );
   sendDiscussStep({ stage: 'walle', text: walleText, provider: walleRes?.provider || eveRes.provider });
 
   // Round 3: Joint Conclusion & 3 Actionable Next Steps
-  sendDiscussStep({ stage: 'thinking', who: 'both', message: 'EVE & WALL·E đang chốt kết luận và 3 bước hành động…' });
+  sendDiscussStep({ stage: 'thinking', who: 'both', message: '✅ EVE & WALL·E đang chốt kết luận ngắn gọn…' });
   const synthSys = [
     'Bạn tổng hợp kết luận chung sau cuộc thảo luận giữa EVE (chiến lược) và WALL-E (thực tế) để báo cáo Sếp.',
-    'Trình bày gọn gàng bằng tiếng Việt gồm đúng 2 phần ngắn:',
-    'Kết luận: (1-2 câu chốt phương án cân bằng giữa sáng tạo của EVE và tính khả thi của WALL-E)',
-    '3 bước làm ngay:',
+    'QUY TẮC ĐỊNH DẠNG BẮT BUỘC:',
+    '- TUYỆT ĐỐI KHÔNG dùng ký hiệu Markdown (**, *, #, `, __).',
+    '- Dùng emoji sinh động, ngắn gọn, đi thẳng vào hành động, đúng cấu trúc sau:',
+    '🎯 Kết luận: (1 câu chốt ngắn gọn, súc tích)',
+    '📌 3 bước làm ngay:',
     '1. ...',
     '2. ...',
     '3. ...',
   ].join('\n');
-  const synthPrompt = `Chủ đề: ${cleanTopic}\nEVE: ${eveRes.text}\nWALL-E: ${walleText}`;
-  const synthRes = await callTextLLM(synthSys, synthPrompt, 300);
-  const summaryText = synthRes?.text || 'Kết luận: Kết hợp hướng đi của EVE với bước thử nghiệm an toàn của WALL·E.';
-  sendDiscussStep({ stage: 'summary', text: summaryText, provider: synthRes?.provider || eveRes.provider });
+  const synthPrompt = `Chủ đề: ${cleanTopic}\nEVE:\n${eveText}\nWALL-E:\n${walleText}`;
+  const synthRes = await callTextLLM(synthSys, synthPrompt, 240);
+  const summaryText = cleanDisplayText(
+    synthRes?.text || '🎯 Kết luận: Kết hợp hướng đi của EVE với bước thử nghiệm an toàn của WALL·E.'
+  );
+  sendDiscussStep({ stage: 'summary', text: summaryText, sources, provider: synthRes?.provider || eveRes.provider });
 
-  const result = {
-    ok: true,
+  const savedItem = appendCouncilHistory({
     topic: cleanTopic,
     timestamp: nowStr,
     provider: eveRes.provider,
-    usedSearch: hits.length > 0,
-    eve: eveRes.text,
+    usedSearch: richHits.length > 0,
+    eve: eveText,
     walle: walleText,
     summary: summaryText,
-  };
+    sources,
+  });
+
+  const result = { ok: true, ...savedItem };
   sendDiscussStep({ stage: 'done', result });
   return result;
 });
@@ -1102,11 +1285,14 @@ ipcMain.handle('pet:save-meeting', async (_event, meeting) => {
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 36) || 'thao-luan';
   const filePath = path.join(dir, `${stamp}_${slug}.md`);
+  const sourceLines = Array.isArray(meeting.sources) && meeting.sources.length
+    ? ['', '## 🔗 Nguồn tham khảo', ...meeting.sources.map((s) => `- [${s.title || s.url}](${s.url})`)]
+    : [];
   const md = [
-    `# Biên bản thảo luận: ${meeting.topic}`,
+    `# Biên bản thảo luận${meeting.sessionNo ? ` #${meeting.sessionNo}` : ''}: ${meeting.topic}`,
     '',
-    `- **Thời gian:** ${meeting.timestamp || d.toLocaleString('vi-VN')}`,
-    `- **AI Engine:** ${meeting.provider || 'Dual AI'}${meeting.usedSearch ? ' (+ Web Search RAG)' : ''}`,
+    `- Thời gian: ${meeting.timestamp || d.toLocaleString('vi-VN')}`,
+    `- AI Engine: ${meeting.provider || 'Dual AI'}${meeting.usedSearch ? ' (+ Web Search RAG)' : ''}`,
     '',
     '## 🤍 EVE — Chiến lược & Sáng tạo',
     meeting.eve || '',
@@ -1116,6 +1302,7 @@ ipcMain.handle('pet:save-meeting', async (_event, meeting) => {
     '',
     '## ✅ Kết luận & Hành động đề xuất',
     meeting.summary || '',
+    ...sourceLines,
     '',
   ].join(os.EOL);
   fs.writeFileSync(filePath, md, 'utf8');

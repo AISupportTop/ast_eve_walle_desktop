@@ -28,6 +28,12 @@ contextBridge.exposeInMainWorld('desktopPet', {
   saveMeeting(meeting) {
     return ipcRenderer.invoke('pet:save-meeting', meeting);
   },
+  listHistory() {
+    return ipcRenderer.invoke('pet:list-history');
+  },
+  deleteHistory(opts) {
+    return ipcRenderer.invoke('pet:delete-history', opts);
+  },
   openConfig() {
     return ipcRenderer.invoke('pet:open-config');
   },
