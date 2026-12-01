@@ -549,6 +549,68 @@ function stopSpeechQueue() {
   speakingNow = false;
 }
 
+function attachWalleBaritoneEQ(audio) {
+  try {
+    const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextCtor) return () => {};
+    if (!audioCtx) audioCtx = new AudioContextCtor();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+
+    const src = audioCtx.createMediaElementSource(audio);
+    const lowShelf = audioCtx.createBiquadFilter();
+    lowShelf.type = 'lowshelf';
+    lowShelf.frequency.value = 175;
+    lowShelf.gain.value = 8.5;
+
+    const body = audioCtx.createBiquadFilter();
+    body.type = 'peaking';
+    body.frequency.value = 310;
+    body.Q.value = 1.0;
+    body.gain.value = 4.5;
+
+    const midCut = audioCtx.createBiquadFilter();
+    midCut.type = 'peaking';
+    midCut.frequency.value = 1200;
+    midCut.Q.value = 1.1;
+    midCut.gain.value = -3.5;
+
+    const highShelf = audioCtx.createBiquadFilter();
+    highShelf.type = 'highshelf';
+    highShelf.frequency.value = 2700;
+    highShelf.gain.value = -6.5;
+
+    const lowPass = audioCtx.createBiquadFilter();
+    lowPass.type = 'lowpass';
+    lowPass.frequency.value = 4600;
+    lowPass.Q.value = 0.7;
+
+    const comp = audioCtx.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.knee.value = 12;
+    comp.ratio.value = 3;
+    comp.attack.value = 0.005;
+    comp.release.value = 0.12;
+
+    const outGain = audioCtx.createGain();
+    outGain.gain.value = 1.18;
+
+    src.connect(lowShelf);
+    lowShelf.connect(body);
+    body.connect(midCut);
+    midCut.connect(highShelf);
+    highShelf.connect(lowPass);
+    lowPass.connect(comp);
+    comp.connect(outGain);
+    outGain.connect(audioCtx.destination);
+
+    return () => {
+      try { src.disconnect(); outGain.disconnect(); } catch { /* ignore */ }
+    };
+  } catch {
+    return () => {};
+  }
+}
+
 async function pumpSpeechQueue() {
   if (speakingNow || !speechQueue.length) return;
   speakingNow = true;
@@ -561,18 +623,21 @@ async function pumpSpeechQueue() {
       await new Promise((resolve) => {
         const audio = new Audio(dataUrl);
         currentAudio = audio;
+        let cleanupEQ = () => {};
         if (who === 'eve') {
-          audio.playbackRate = 1.15;
+          audio.playbackRate = 1.16;
           audio.preservesPitch = true;
         } else {
-          // Natural, steady, distortion-free voice for WALL·E (preservesPitch=true avoids robotic artifacts)
-          audio.playbackRate = 0.98;
+          // Faster, crisper, warmer masculine baritone EQ for WALL·E (zero robotic distortion)
+          audio.playbackRate = 1.09;
           audio.preservesPitch = true;
+          cleanupEQ = attachWalleBaritoneEQ(audio);
         }
-        audio.volume = 0.92;
-        audio.onended = resolve;
-        audio.onerror = resolve;
-        audio.play().catch(resolve);
+        audio.volume = 0.94;
+        const done = () => { cleanupEQ(); resolve(); };
+        audio.onended = done;
+        audio.onerror = done;
+        audio.play().catch(done);
       });
       currentAudio = null;
     } else if (soundEnabled && 'speechSynthesis' in window) {
@@ -580,8 +645,8 @@ async function pumpSpeechQueue() {
         const utter = new SpeechSynthesisUtterance(clean);
         utter.lang = cachedViVoice?.lang || 'vi-VN';
         if (cachedViVoice) utter.voice = cachedViVoice;
-        utter.pitch = who === 'walle' ? 0.95 : 1.18;
-        utter.rate = who === 'eve' ? 1.15 : 1.0;
+        utter.pitch = who === 'walle' ? 0.85 : 1.18;
+        utter.rate = who === 'eve' ? 1.16 : 1.1;
         utter.volume = 0.85;
         utter.onend = resolve;
         utter.onerror = resolve;
@@ -1407,13 +1472,20 @@ function renderMeeting(meeting) {
   banner.textContent = `📌 ${badge}${modeTag}${meeting.topic}${timeTxt}`;
   councilLog.appendChild(banner);
 
-  const eveTag = isSoc
-    ? (meeting.usedSearch ? '🤍 Vòng 1 · EVE — Luận điểm & Giả định (🌐 Web)' : '🤍 Vòng 1 · EVE — Luận điểm & Giả định')
-    : (meeting.usedSearch ? '🤍 EVE · Chiến lược & Sáng tạo (🌐 Web)' : '🤍 EVE · Chiến lược & Sáng tạo');
-  appendCouncilCard('eve', eveTag, meeting.eve || '');
-  appendCouncilCard('walle', isSoc ? '💛 Vòng 2 · WALL·E — Truy vấn Socratic' : '💛 WALL·E · Thực tế & Phản biện', meeting.walle || '');
-  if (meeting.eveReply) {
-    appendCouncilCard('eve-reply', '🔍 Vòng 3 · EVE — Trả lời phản biện & Tinh chỉnh', meeting.eveReply);
+  if (Array.isArray(meeting.turns) && meeting.turns.length) {
+    for (const t of meeting.turns) {
+      const cls = t.style || (t.who === 'walle' ? 'walle' : 'eve');
+      appendCouncilCard(cls, t.label || (t.who === 'walle' ? '💛 WALL·E' : '🤍 EVE'), t.text || '');
+    }
+  } else {
+    const eveTag = isSoc
+      ? (meeting.usedSearch ? '🤍 Vòng 1 · EVE — Luận điểm & Giả định (🌐 Web)' : '🤍 Vòng 1 · EVE — Luận điểm & Giả định')
+      : (meeting.usedSearch ? '🤍 EVE · Chiến lược & Sáng tạo (🌐 Web)' : '🤍 EVE · Chiến lược & Sáng tạo');
+    appendCouncilCard('eve', eveTag, meeting.eve || '');
+    appendCouncilCard('walle', isSoc ? '💛 Vòng 2 · WALL·E — Truy vấn Socratic' : '💛 WALL·E · Thực tế & Phản biện', meeting.walle || '');
+    if (meeting.eveReply) {
+      appendCouncilCard('eve-reply', '🔍 Vòng 3 · EVE — Trả lời phản biện & Tinh chỉnh', meeting.eveReply);
+    }
   }
   appendCouncilCard('summary', isSoc ? '✅ Chốt Socratic & 3 bước kiểm chứng' : '✅ Kết luận & 3 bước hành động', meeting.summary || '');
   appendSourcesCard(meeting.sources);
@@ -1566,6 +1638,19 @@ if (petBridge?.onDiscussStep) {
       appendCouncilCard('status', '⚠️ Chưa kết nối AI', step.message);
       return;
     }
+    if (step.stage === 'turn') {
+      removeCouncilStatusCards();
+      const who = step.who === 'walle' ? 'walle' : 'eve';
+      const cls = step.style || who;
+      appendCouncilCard(cls, step.label || (who === 'walle' ? '💛 WALL·E' : '🤍 EVE'), step.text);
+      const agent = getAgent(who);
+      if (agent) {
+        agent.playClip(who === 'eve' ? (cls === 'eve-reply' ? 'EveLook' : 'EveWave') : 'Wave', { oneshot: true });
+        agent.say(step.text.slice(0, 140) + (step.text.length > 140 ? '…' : ''), 6.5, { speak: false });
+      }
+      speakText(who, step.text);
+      return;
+    }
     if (step.stage === 'eve') {
       removeCouncilStatusCards();
       const tag = isSoc
@@ -1656,11 +1741,13 @@ cCopyBtn.addEventListener('click', async () => {
     showStatusToast('Chưa có kết quả thảo luận để copy.', 2000);
     return;
   }
-  const r3Txt = lastMeeting.eveReply ? `\n\n🔍 EVE (Trả lời phản biện & Tinh chỉnh):\n${lastMeeting.eveReply}` : '';
+  const bodyTxt = Array.isArray(lastMeeting.turns) && lastMeeting.turns.length
+    ? lastMeeting.turns.map((t) => `${t.label || t.who.toUpperCase()}:\n${t.text}`).join('\n\n')
+    : `🤍 EVE:\n${lastMeeting.eve}\n\n💛 WALL·E:\n${lastMeeting.walle}${lastMeeting.eveReply ? `\n\n🔍 EVE (Tinh chỉnh):\n${lastMeeting.eveReply}` : ''}`;
   const srcTxt = Array.isArray(lastMeeting.sources) && lastMeeting.sources.length
     ? `\n\n🔗 Nguồn tham khảo:\n${lastMeeting.sources.map((s) => `• ${s.title}: ${s.url}`).join('\n')}`
     : '';
-  const txt = `📌 ${lastMeeting.topic}\n\n🤍 EVE:\n${lastMeeting.eve}\n\n💛 WALL·E:\n${lastMeeting.walle}${r3Txt}\n\n✅ Kết luận:\n${lastMeeting.summary}${srcTxt}`;
+  const txt = `📌 ${lastMeeting.topic}\n\n${bodyTxt}\n\n✅ Kết luận:\n${lastMeeting.summary}${srcTxt}`;
   try {
     await navigator.clipboard.writeText(txt);
     showStatusToast('📋 Đã copy toàn bộ biên bản thảo luận!', 2200);
