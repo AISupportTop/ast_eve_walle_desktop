@@ -1187,18 +1187,115 @@ ipcMain.handle('pet:delete-history', async (_event, { id, clearAll } = {}) => {
   return { ok: true, total: store.items.length, items: store.items };
 });
 
-ipcMain.handle('pet:discuss', async (_event, { topic }) => {
+ipcMain.handle('pet:discuss', async (_event, { topic, mode = 'socratic' }) => {
   const cleanTopic = String(topic || '').trim();
   if (!cleanTopic) return { ok: false, error: 'Chưa có chủ đề thảo luận.' };
+  const discussMode = mode === 'fast' ? 'fast' : 'socratic';
   const nowStr = new Date().toLocaleString('vi-VN');
 
-  sendDiscussStep({ stage: 'searching', topic: cleanTopic, message: '🌐 EVE đang tra cứu nhanh nguồn web xác thực…' });
+  sendDiscussStep({ stage: 'searching', topic: cleanTopic, mode: discussMode, message: '🌐 EVE đang tra cứu nhanh nguồn web xác thực…' });
   const richHits = await liveWebSearchRich(cleanTopic);
   const sources = richHits.filter((h) => h.url).map((h) => ({ title: h.title, url: h.url }));
   const webCtx = richHits.length
     ? `\n\n[Dữ liệu web xác thực mới nhất]\n${richHits.map((h, i) => `${i + 1}. ${h.title}: ${h.snippet}${h.url ? ` (${h.url})` : ''}`).join('\n')}`
     : '';
 
+  if (discussMode === 'socratic') {
+    // --- SOCRATIC DIALECTIC MODE (3 rounds + synthesis) ---
+    // Round 1: EVE proposes core thesis & assumptions
+    sendDiscussStep({ stage: 'thinking', who: 'eve', message: '🏛️ Vòng 1/3 — EVE đang nêu luận điểm & giả định cốt lõi…' });
+    const eveSys = [
+      `Thời gian: ${nowStr}.`,
+      'Bạn là EVE — trợ lý AI tư duy chiến lược, mở đầu cuộc phản biện theo phương pháp Socratic cùng WALL-E.',
+      'Nhiệm vụ (Vòng 1 — Luận điểm): nêu ngắn gọn quan điểm đề xuất và 1 giả định cốt lõi đằng sau quan điểm đó.',
+      'QUY TẮC ĐỊNH DẠNG BẮT BUỘC:',
+      '- Đúng 2 đến 3 gạch đầu dòng ngắn (bắt đầu bằng "• "), mỗi ý 1 câu sắc bén, kèm emoji tự nhiên (💡, 🚀, ✨).',
+      '- TUYỆT ĐỐI KHÔNG dùng ký hiệu Markdown (**, *, #, `, __).',
+      '- KHÔNG lặp lại câu hỏi; gọi người dùng là Sếp. Bám sát [Dữ liệu web] nếu có, không bịa link.',
+    ].join('\n');
+    const eveRes = await callTextLLM(eveSys, `Chủ đề Sếp giao: ${cleanTopic}${webCtx}`, 220);
+    if (!eveRes) {
+      sendDiscussStep({ stage: 'error', message: 'Chưa kết nối được AI! Sếp hãy nhập Gemini API Key trong config.json hoặc bật LM Studio Server.' });
+      return { ok: false, error: 'no-ai' };
+    }
+    const eveText = cleanDisplayText(eveRes.text);
+    sendDiscussStep({ stage: 'eve', mode: 'socratic', text: eveText, provider: eveRes.provider, usedSearch: richHits.length > 0 });
+
+    // Round 2: WALL·E asks 2-3 sharp Socratic probing questions
+    sendDiscussStep({ stage: 'thinking', who: 'walle', message: '🏛️ Vòng 2/3 — WALL·E đang đặt câu hỏi phản biện Socratic…' });
+    const walleSys = [
+      `Thời gian: ${nowStr}.`,
+      'Bạn là WALL-E — đóng vai người truy vấn theo PHƯƠNG PHÁP SOCRATIC (Socratic Questioning).',
+      'Nhiệm vụ (Vòng 2 — Truy vấn Socratic): KHÔNG giảng giải dài dòng, mà đặt đúng 2 đến 3 câu hỏi phản biện sắc bén vào giả định ẩn, bằng chứng, chi phí hoặc hệ quả ngược trong luận điểm của EVE.',
+      'QUY TẮC ĐỊNH DẠNG BẮT BUỘC:',
+      '- Mỗi câu hỏi là 1 gạch đầu dòng ngắn gọn (bắt đầu bằng "• ❓ "), tối đa 1 câu/ý.',
+      '- TUYỆT ĐỐI KHÔNG dùng ký hiệu Markdown (**, *, #, `, __).',
+      '- Hỏi trực diện vào lỗ hổng thực tế để buộc EVE phải đào sâu chân lý.',
+    ].join('\n');
+    const wallePrompt = `Chủ đề Sếp giao: ${cleanTopic}\n\nLuận điểm Vòng 1 của EVE:\n${eveText}${webCtx}\n\nHãy đặt 2-3 câu hỏi phản biện Socratic sắc bén nhắm vào giả định và rủi ro của EVE.`;
+    const walleRes = await callTextLLM(walleSys, wallePrompt, 220);
+    const walleText = cleanDisplayText(
+      walleRes?.text || '• ❓ Giả định của EVE dựa trên bằng chứng thực tế nào nếu chi phí tăng gấp đôi?\n• ❓ Nếu bước đầu thất bại, phương án dự phòng an toàn cho Sếp là gì?'
+    );
+    sendDiscussStep({ stage: 'walle', mode: 'socratic', text: walleText, provider: walleRes?.provider || eveRes.provider });
+
+    // Round 3: EVE answers WALL·E's Socratic questions & refines thesis
+    sendDiscussStep({ stage: 'thinking', who: 'eve', message: '🏛️ Vòng 3/3 — EVE đang trả lời phản biện & tinh chỉnh giải pháp…' });
+    const eveReplySys = [
+      `Thời gian: ${nowStr}.`,
+      'Bạn là EVE — đang trả lời thẳng các câu hỏi phản biện Socratic của WALL-E.',
+      'Nhiệm vụ (Vòng 3 — Tự phản biện & Tinh chỉnh): trả lời trực tiếp từng câu hỏi của WALL-E, thẳng thắn thừa nhận điểm cần điều chỉnh và đưa ra phiên bản giải pháp sắc bén, thực tế hơn.',
+      'QUY TẮC ĐỊNH DẠNG BẮT BUỘC:',
+      '- Đúng 2 đến 3 gạch đầu dòng ngắn gọn (bắt đầu bằng "• "), kèm emoji tự nhiên (🔍, 🛡️, ✅).',
+      '- TUYỆT ĐỐI KHÔNG dùng ký hiệu Markdown (**, *, #, `, __).',
+      '- Ngắn gọn, cầu thị, bám sát bằng chứng thực tế.',
+    ].join('\n');
+    const eveReplyPrompt = `Chủ đề: ${cleanTopic}\n\nLuận điểm ban đầu của EVE:\n${eveText}\n\nCâu hỏi Socratic từ WALL-E:\n${walleText}${webCtx}\n\nHãy trả lời thẳng và tinh chỉnh giải pháp.`;
+    const eveReplyRes = await callTextLLM(eveReplySys, eveReplyPrompt, 230);
+    const eveReplyText = cleanDisplayText(
+      eveReplyRes?.text || '• 🔍 WALL-E hỏi rất trúng điểm yếu về chi phí và rủi ro.\n• 🛡️ EVE điều chỉnh lại: nên thử nghiệm thí điểm nhỏ trước để đo dữ liệu thật rồi mới mở rộng.'
+    );
+    sendDiscussStep({ stage: 'eve-reply', mode: 'socratic', text: eveReplyText, provider: eveReplyRes?.provider || eveRes.provider });
+
+    // Final Synthesis: Socratic Truth + 3 Verification/Action Steps
+    sendDiscussStep({ stage: 'thinking', who: 'both', message: '✅ EVE & WALL·E đang đúc kết chân lý Socratic & 3 bước kiểm chứng…' });
+    const synthSys = [
+      'Bạn đúc kết kết luận sau cuộc phản biện Socratic 3 vòng giữa EVE và WALL-E để báo cáo Sếp.',
+      'QUY TẮC ĐỊNH DẠNG BẮT BUỘC:',
+      '- TUYỆT ĐỐI KHÔNG dùng ký hiệu Markdown (**, *, #, `, __).',
+      '- Ngắn gọn, sắc bén, đúng cấu trúc sau:',
+      '🎯 Cốt lõi sau phản biện: (1 câu chốt chân lý/phương án tối ưu sau khi đã loại bỏ giả định sai)',
+      '📌 3 bước kiểm chứng & làm ngay:',
+      '1. ...',
+      '2. ...',
+      '3. ...',
+    ].join('\n');
+    const synthPrompt = `Chủ đề: ${cleanTopic}\nVòng 1 (EVE):\n${eveText}\nVòng 2 (Câu hỏi Socratic - WALL-E):\n${walleText}\nVòng 3 (EVE trả lời & tinh chỉnh):\n${eveReplyText}`;
+    const synthRes = await callTextLLM(synthSys, synthPrompt, 240);
+    const summaryText = cleanDisplayText(
+      synthRes?.text || '🎯 Cốt lõi sau phản biện: Thử nghiệm nhỏ có đo lường để kiểm chứng giả định trước khi đầu tư lớn.'
+    );
+    sendDiscussStep({ stage: 'summary', mode: 'socratic', text: summaryText, sources, provider: synthRes?.provider || eveRes.provider });
+
+    const savedItem = appendCouncilHistory({
+      topic: cleanTopic,
+      mode: 'socratic',
+      timestamp: nowStr,
+      provider: eveRes.provider,
+      usedSearch: richHits.length > 0,
+      eve: eveText,
+      walle: walleText,
+      eveReply: eveReplyText,
+      summary: summaryText,
+      sources,
+    });
+
+    const result = { ok: true, ...savedItem };
+    sendDiscussStep({ stage: 'done', result });
+    return result;
+  }
+
+  // --- FAST MODE (2 rounds + synthesis) ---
   // Round 1: EVE (Strategist, Creative, Opportunity & Vision)
   sendDiscussStep({ stage: 'thinking', who: 'eve', message: '🤍 EVE đang phân tích chiến lược & ý tưởng…' });
   const eveSys = [
@@ -1217,7 +1314,7 @@ ipcMain.handle('pet:discuss', async (_event, { topic }) => {
     return { ok: false, error: 'no-ai' };
   }
   const eveText = cleanDisplayText(eveRes.text);
-  sendDiscussStep({ stage: 'eve', text: eveText, provider: eveRes.provider, usedSearch: richHits.length > 0 });
+  sendDiscussStep({ stage: 'eve', mode: 'fast', text: eveText, provider: eveRes.provider, usedSearch: richHits.length > 0 });
 
   // Round 2: WALL·E (Pragmatist, Engineer, Risks, Cost & Feasibility)
   sendDiscussStep({ stage: 'thinking', who: 'walle', message: '💛 WALL·E đang phản biện thực tế & soi rủi ro…' });
@@ -1236,7 +1333,7 @@ ipcMain.handle('pet:discuss', async (_event, { topic }) => {
   const walleText = cleanDisplayText(
     walleRes?.text || '• 🔧 Ý tưởng của EVE hay, nhưng Sếp nên thử nghiệm quy mô nhỏ trước để kiểm soát chi phí và rủi ro nhé!'
   );
-  sendDiscussStep({ stage: 'walle', text: walleText, provider: walleRes?.provider || eveRes.provider });
+  sendDiscussStep({ stage: 'walle', mode: 'fast', text: walleText, provider: walleRes?.provider || eveRes.provider });
 
   // Round 3: Joint Conclusion & 3 Actionable Next Steps
   sendDiscussStep({ stage: 'thinking', who: 'both', message: '✅ EVE & WALL·E đang chốt kết luận ngắn gọn…' });
@@ -1256,10 +1353,11 @@ ipcMain.handle('pet:discuss', async (_event, { topic }) => {
   const summaryText = cleanDisplayText(
     synthRes?.text || '🎯 Kết luận: Kết hợp hướng đi của EVE với bước thử nghiệm an toàn của WALL·E.'
   );
-  sendDiscussStep({ stage: 'summary', text: summaryText, sources, provider: synthRes?.provider || eveRes.provider });
+  sendDiscussStep({ stage: 'summary', mode: 'fast', text: summaryText, sources, provider: synthRes?.provider || eveRes.provider });
 
   const savedItem = appendCouncilHistory({
     topic: cleanTopic,
+    mode: 'fast',
     timestamp: nowStr,
     provider: eveRes.provider,
     usedSearch: richHits.length > 0,
@@ -1288,17 +1386,23 @@ ipcMain.handle('pet:save-meeting', async (_event, meeting) => {
   const sourceLines = Array.isArray(meeting.sources) && meeting.sources.length
     ? ['', '## 🔗 Nguồn tham khảo', ...meeting.sources.map((s) => `- [${s.title || s.url}](${s.url})`)]
     : [];
+  const isSocratic = meeting.mode === 'socratic';
+  const round3Lines = meeting.eveReply
+    ? ['', '## 🔍 EVE — Trả lời phản biện & Tinh chỉnh (Vòng 3)', meeting.eveReply]
+    : [];
   const md = [
     `# Biên bản thảo luận${meeting.sessionNo ? ` #${meeting.sessionNo}` : ''}: ${meeting.topic}`,
     '',
+    `- Phương pháp: ${isSocratic ? '🏛️ Phản biện Socratic (3 vòng)' : '⚡ Thảo luận nhanh (2 vòng)'}`,
     `- Thời gian: ${meeting.timestamp || d.toLocaleString('vi-VN')}`,
     `- AI Engine: ${meeting.provider || 'Dual AI'}${meeting.usedSearch ? ' (+ Web Search RAG)' : ''}`,
     '',
-    '## 🤍 EVE — Chiến lược & Sáng tạo',
+    isSocratic ? '## 🤍 EVE — Luận điểm & Giả định (Vòng 1)' : '## 🤍 EVE — Chiến lược & Sáng tạo',
     meeting.eve || '',
     '',
-    '## 💛 WALL·E — Thực tế & Phản biện',
+    isSocratic ? '## 💛 WALL·E — Câu hỏi truy vấn Socratic (Vòng 2)' : '## 💛 WALL·E — Thực tế & Phản biện',
     meeting.walle || '',
+    ...round3Lines,
     '',
     '## ✅ Kết luận & Hành động đề xuất',
     meeting.summary || '',

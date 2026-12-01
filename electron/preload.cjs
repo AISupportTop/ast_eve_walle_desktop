@@ -19,8 +19,8 @@ contextBridge.exposeInMainWorld('desktopPet', {
   aiStatus() {
     return ipcRenderer.invoke('pet:ai-status');
   },
-  startDiscussion(topic) {
-    return ipcRenderer.invoke('pet:discuss', { topic });
+  startDiscussion(topic, mode = 'socratic') {
+    return ipcRenderer.invoke('pet:discuss', { topic, mode });
   },
   onDiscussStep(callback) {
     ipcRenderer.on('pet:discuss-step', (_event, payload) => callback(payload));

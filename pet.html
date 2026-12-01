@@ -218,6 +218,41 @@
     border-left-color: #5ee7ff;
     background: rgba(56, 189, 248, 0.11);
   }
+  .c-card.eve-reply {
+    border-left-color: #a78bfa;
+    background: rgba(139, 92, 246, 0.13);
+  }
+  .c-card.eve-reply .c-role { color: #c4b5fd; }
+  .c-mode-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(0, 0, 0, 0.14);
+    font-size: 11.5px;
+    color: #9fc4dc;
+  }
+  .c-mode-pills {
+    display: flex;
+    gap: 5px;
+  }
+  .c-mode-btn {
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.06);
+    color: #cde7f8;
+    border-radius: 999px;
+    padding: 3px 9px;
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .c-mode-btn.active {
+    background: rgba(167, 139, 250, 0.28);
+    border-color: rgba(196, 181, 253, 0.75);
+    color: #ffffff;
+    font-weight: 700;
+  }
   .c-card.walle {
     border-left-color: #f5b438;
     background: rgba(245, 180, 56, 0.11);
@@ -397,8 +432,15 @@
       <button type="button" id="cCloseBtn" title="Đóng bảng thảo luận">✕</button>
     </div>
   </div>
+  <div class="c-mode-bar">
+    <span>Phương pháp thảo luận:</span>
+    <div class="c-mode-pills">
+      <button type="button" id="cModeSocratic" class="c-mode-btn active" title="3 vòng phản biện Socratic: EVE nêu luận điểm → WALL·E đặt câu hỏi truy vấn → EVE tự phản biện & tinh chỉnh → Chốt chân lý">🏛️ Socratic</button>
+      <button type="button" id="cModeFast" class="c-mode-btn" title="2 vòng nhanh: EVE Chiến lược ↔ WALL·E Thực tế → Chốt 3 bước">⚡ Nhanh</button>
+    </div>
+  </div>
   <div id="councilLog">
-    <div class="c-card status">Giao một chủ đề bất kỳ bên dưới — <b>EVE</b> (Chiến lược &amp; Sáng tạo) và <b>WALL·E</b> (Thực tế &amp; Phản biện) sẽ thảo luận ngắn gọn bằng gạch đầu dòng, kèm link nguồn web xác thực và tự động lưu nhật ký cho Sếp!</div>
+    <div class="c-card status">Giao chủ đề bên dưới — chế độ <b>🏛️ Phản biện Socratic</b> giúp <b>EVE</b> nêu luận điểm, <b>WALL·E</b> đặt câu hỏi truy vấn sắc bén, rồi <b>EVE</b> tự phản biện &amp; chốt giải pháp kèm nguồn web!</div>
   </div>
   <form id="councilForm" autocomplete="off">
     <input id="councilInput" type="text" placeholder="Nhập chủ đề để EVE &amp; WALL·E thảo luận…" />
@@ -436,6 +478,8 @@ const councilForm = document.getElementById('councilForm');
 const councilInput = document.getElementById('councilInput');
 const councilSend = document.getElementById('councilSend');
 const cHistBtn = document.getElementById('cHistBtn');
+const cModeSocraticBtn = document.getElementById('cModeSocratic');
+const cModeFastBtn = document.getElementById('cModeFast');
 const cKeyBtn = document.getElementById('cKeyBtn');
 const cSaveBtn = document.getElementById('cSaveBtn');
 const cCopyBtn = document.getElementById('cCopyBtn');
@@ -1217,6 +1261,15 @@ let councilBusy = false;
 let lastMeeting = null;
 let historyOpen = false;
 let historyGroupMode = 'date'; // 'date' | 'session'
+let councilMode = 'socratic';  // 'socratic' | 'fast'
+
+function setCouncilMode(mode) {
+  councilMode = mode === 'fast' ? 'fast' : 'socratic';
+  cModeSocraticBtn.classList.toggle('active', councilMode === 'socratic');
+  cModeFastBtn.classList.toggle('active', councilMode === 'fast');
+}
+cModeSocraticBtn.addEventListener('click', () => setCouncilMode('socratic'));
+cModeFastBtn.addEventListener('click', () => setCouncilMode('fast'));
 
 function openCouncil(prefillTopic = '') {
   councilOpen = true;
@@ -1319,17 +1372,24 @@ function renderMeeting(meeting) {
   lastMeeting = meeting;
   councilLog.innerHTML = '';
 
+  const isSoc = meeting.mode === 'socratic';
   const banner = document.createElement('div');
   banner.className = 'c-topic';
   const badge = meeting.sessionNo ? `Lần #${meeting.sessionNo} · ` : '';
+  const modeTag = isSoc ? '🏛️ Socratic · ' : '⚡ Nhanh · ';
   const timeTxt = meeting.timestamp ? ` (${meeting.timestamp})` : '';
-  banner.textContent = `📌 ${badge}${meeting.topic}${timeTxt}`;
+  banner.textContent = `📌 ${badge}${modeTag}${meeting.topic}${timeTxt}`;
   councilLog.appendChild(banner);
 
-  const eveTag = meeting.usedSearch ? '🤍 EVE · Chiến lược & Sáng tạo (🌐 Web)' : '🤍 EVE · Chiến lược & Sáng tạo';
+  const eveTag = isSoc
+    ? (meeting.usedSearch ? '🤍 Vòng 1 · EVE — Luận điểm & Giả định (🌐 Web)' : '🤍 Vòng 1 · EVE — Luận điểm & Giả định')
+    : (meeting.usedSearch ? '🤍 EVE · Chiến lược & Sáng tạo (🌐 Web)' : '🤍 EVE · Chiến lược & Sáng tạo');
   appendCouncilCard('eve', eveTag, meeting.eve || '');
-  appendCouncilCard('walle', '💛 WALL·E · Thực tế & Phản biện', meeting.walle || '');
-  appendCouncilCard('summary', '✅ Kết luận & 3 bước hành động', meeting.summary || '');
+  appendCouncilCard('walle', isSoc ? '💛 Vòng 2 · WALL·E — Truy vấn Socratic' : '💛 WALL·E · Thực tế & Phản biện', meeting.walle || '');
+  if (meeting.eveReply) {
+    appendCouncilCard('eve-reply', '🔍 Vòng 3 · EVE — Trả lời phản biện & Tinh chỉnh', meeting.eveReply);
+  }
+  appendCouncilCard('summary', isSoc ? '✅ Chốt Socratic & 3 bước kiểm chứng' : '✅ Kết luận & 3 bước hành động', meeting.summary || '');
   appendSourcesCard(meeting.sources);
   councilLog.scrollTop = 0;
 }
@@ -1392,7 +1452,8 @@ async function renderHistoryView() {
     const meta = document.createElement('div');
     meta.className = 'c-hist-meta';
     const srcCount = Array.isArray(it.sources) && it.sources.length ? ` · 🔗 ${it.sources.length} nguồn` : '';
-    meta.textContent = `${it.timeLabel || ''} · ${it.dateLabel || it.timestamp || ''}${srcCount}`;
+    const mTag = it.mode === 'socratic' ? '🏛️ Socratic · ' : '';
+    meta.textContent = `${mTag}${it.timeLabel || ''} · ${it.dateLabel || it.timestamp || ''}${srcCount}`;
     main.appendChild(title);
     main.appendChild(meta);
     row.appendChild(main);
@@ -1450,10 +1511,10 @@ async function runCouncilTopic(topic) {
   councilLog.innerHTML = '';
   const banner = document.createElement('div');
   banner.className = 'c-topic';
-  banner.textContent = `📌 Chủ đề: ${clean}`;
+  banner.textContent = `📌 ${councilMode === 'socratic' ? '🏛️ Socratic · ' : '⚡ Nhanh · '}${clean}`;
   councilLog.appendChild(banner);
 
-  await petBridge.startDiscussion(clean);
+  await petBridge.startDiscussion(clean, councilMode);
   councilBusy = false;
   councilSend.disabled = false;
 }
@@ -1461,6 +1522,7 @@ async function runCouncilTopic(topic) {
 if (petBridge?.onDiscussStep) {
   petBridge.onDiscussStep((step) => {
     if (!step) return;
+    const isSoc = step.mode === 'socratic';
     if (step.stage === 'searching' || step.stage === 'thinking') {
       removeCouncilStatusCards();
       appendCouncilCard('status', '', step.message);
@@ -1480,7 +1542,9 @@ if (petBridge?.onDiscussStep) {
     }
     if (step.stage === 'eve') {
       removeCouncilStatusCards();
-      const tag = step.usedSearch ? '🤍 EVE · Chiến lược & Sáng tạo (🌐 Web)' : '🤍 EVE · Chiến lược & Sáng tạo';
+      const tag = isSoc
+        ? (step.usedSearch ? '🤍 Vòng 1 · EVE — Luận điểm & Giả định (🌐 Web)' : '🤍 Vòng 1 · EVE — Luận điểm & Giả định')
+        : (step.usedSearch ? '🤍 EVE · Chiến lược & Sáng tạo (🌐 Web)' : '🤍 EVE · Chiến lược & Sáng tạo');
       appendCouncilCard('eve', tag, step.text);
       const eve = getAgent('eve');
       if (eve) {
@@ -1491,7 +1555,7 @@ if (petBridge?.onDiscussStep) {
     }
     if (step.stage === 'walle') {
       removeCouncilStatusCards();
-      appendCouncilCard('walle', '💛 WALL·E · Thực tế & Phản biện', step.text);
+      appendCouncilCard('walle', isSoc ? '💛 Vòng 2 · WALL·E — Truy vấn Socratic' : '💛 WALL·E · Thực tế & Phản biện', step.text);
       const walle = getAgent('walle');
       if (walle) {
         walle.playClip('Wave', { oneshot: true });
@@ -1499,9 +1563,19 @@ if (petBridge?.onDiscussStep) {
       }
       return;
     }
+    if (step.stage === 'eve-reply') {
+      removeCouncilStatusCards();
+      appendCouncilCard('eve-reply', '🔍 Vòng 3 · EVE — Trả lời phản biện & Tinh chỉnh', step.text);
+      const eve = getAgent('eve');
+      if (eve) {
+        eve.playClip('EveLook', { oneshot: true });
+        eve.say(step.text.slice(0, 140) + (step.text.length > 140 ? '…' : ''), 5.5, { speak: true });
+      }
+      return;
+    }
     if (step.stage === 'summary') {
       removeCouncilStatusCards();
-      appendCouncilCard('summary', '✅ Kết luận & 3 bước hành động', step.text);
+      appendCouncilCard('summary', isSoc ? '✅ Chốt Socratic & 3 bước kiểm chứng' : '✅ Kết luận & 3 bước hành động', step.text);
       appendSourcesCard(step.sources);
       const eve = getAgent('eve');
       if (eve) eve.playClip('EveWave', { oneshot: true });
@@ -1553,10 +1627,11 @@ cCopyBtn.addEventListener('click', async () => {
     showStatusToast('Chưa có kết quả thảo luận để copy.', 2000);
     return;
   }
+  const r3Txt = lastMeeting.eveReply ? `\n\n🔍 EVE (Trả lời phản biện & Tinh chỉnh):\n${lastMeeting.eveReply}` : '';
   const srcTxt = Array.isArray(lastMeeting.sources) && lastMeeting.sources.length
     ? `\n\n🔗 Nguồn tham khảo:\n${lastMeeting.sources.map((s) => `• ${s.title}: ${s.url}`).join('\n')}`
     : '';
-  const txt = `📌 ${lastMeeting.topic}\n\n🤍 EVE (Chiến lược):\n${lastMeeting.eve}\n\n💛 WALL·E (Phản biện):\n${lastMeeting.walle}\n\n✅ Kết luận:\n${lastMeeting.summary}${srcTxt}`;
+  const txt = `📌 ${lastMeeting.topic}\n\n🤍 EVE:\n${lastMeeting.eve}\n\n💛 WALL·E:\n${lastMeeting.walle}${r3Txt}\n\n✅ Kết luận:\n${lastMeeting.summary}${srcTxt}`;
   try {
     await navigator.clipboard.writeText(txt);
     showStatusToast('📋 Đã copy toàn bộ biên bản thảo luận!', 2200);
@@ -1682,9 +1757,10 @@ async function handleUserMessage(text) {
   const q = raw.toLowerCase();
   if (!q) return;
 
-  // --- Dual-Brain Council trigger: "thảo luận ...", "họp về ...", "bàn về ...", "phân tích ..." ---
-  const discussMatch = raw.match(/^(?:(?:eve|wall[-·\s]?e)\s+(?:ơi\s+)?)?(?:thảo\s+luận|họp(?:\s+nhóm)?|bàn\s+bạc|bàn\s+về|phản\s+biện|phân\s+tích)\s*(?:về\s+|chủ\s+đề\s*)?[:,-]?\s+(.+)$/i);
+  // --- Dual-Brain Council trigger: "socratic ...", "thảo luận ...", "phản biện ...", "họp về ...", "phân tích ..." ---
+  const discussMatch = raw.match(/^(?:(?:eve|wall[-·\s]?e)\s+(?:ơi\s+)?)?(?:phản\s+biện\s+socratic|socratic|thảo\s+luận|họp(?:\s+nhóm)?|bàn\s+bạc|bàn\s+về|phản\s+biện|phân\s+tích)\s*(?:về\s+|chủ\s+đề\s*)?[:,-]?\s+(.+)$/i);
   if (discussMatch) {
+    if (/socratic|phản\s+biện/i.test(raw)) setCouncilMode('socratic');
     openCouncil(discussMatch[1].trim());
     return;
   }
