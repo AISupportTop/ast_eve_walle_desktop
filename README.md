@@ -7,7 +7,7 @@
 **Trợ lý thú cưng 3D tương tác trực tiếp trên màn hình Desktop Windows 10 / 11 (64-bit)**  
 *Nền trong suốt • Click xuyên qua vùng trống • Đa màn hình • Giọng đọc & Ra lệnh tiếng Việt • AI kép (LM Studio + Gemini)*
 
-[![Version](https://img.shields.io/badge/version-v0.3.0-00c8ff?style=for-the-badge)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v0.4.0-00c8ff?style=for-the-badge)](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20(64--bit)-0078D6?style=for-the-badge&logo=windows&logoColor=white)](#cài-đặt-nhanh-windows-10--11-64-bit)
 [![Electron](https://img.shields.io/badge/Electron-45-47848F?style=for-the-badge&logo=electron&logoColor=white)](electron/main.mjs)
 [![Three.js](https://img.shields.io/badge/Three.js-r170-000000?style=for-the-badge&logo=threedotjs&logoColor=white)](pet.html)
@@ -19,7 +19,13 @@
 
 ## 🎬 Video & Hình ảnh hoạt động
 
-> **Xem video demo EVE & WALL·E hoạt động:** [▶ Mở video `video/WallE-EVE.mp4`](video/WallE-EVE.mp4)
+### 🧠 Demo mới (`v0.4.0`) — Phòng họp phản biện Socratic: EVE & WALL·E quay vào nhau đối đáp trực tiếp
+> **Xem video thảo luận Socratic:** [▶ Mở video `video/WallE-EVE-ThaoLuan.mp4`](video/WallE-EVE-ThaoLuan.mp4)
+
+https://github.com/AISupportTop/ast_eve_walle_desktop/raw/master/video/WallE-EVE-ThaoLuan.mp4
+
+### 🤖 Demo tổng quan — EVE & WALL·E hoạt động trên Desktop
+> **Xem video demo tổng quan:** [▶ Mở video `video/WallE-EVE.mp4`](video/WallE-EVE.mp4)
 
 https://github.com/AISupportTop/ast_eve_walle_desktop/raw/master/video/WallE-EVE.mp4
 
@@ -49,9 +55,12 @@ https://github.com/AISupportTop/ast_eve_walle_desktop/raw/master/video/WallE-EVE
 - **Gọi đúng tên nhân vật:** bấm chuột vào nhân vật hoặc nói `"EVE ơi"` / `"WALL·E ơi"` để nhân vật đó chào Sếp và hỗ trợ đúng chuyên môn.
 - **Giọng đọc tiếng Việt tự nhiên** tách câu dài thông minh (không cắt giữa câu), hàng đợi phát tuần tự và bộ nhớ đệm mượt mà.
 
-### 4. Phòng họp thảo luận Dual-Brain Council (`v0.3.0`) & AI kép
-- **2 nhân cách, 2 tư duy đối biện:** khi Sếp giao chủ đề (`thảo luận <chủ đề>`, `phân tích <chủ đề>`, hoặc bấm nút **🧠**), **EVE** *(Nhà chiến lược & Sáng tạo + Web RAG)* đề xuất góc nhìn cơ hội/xu hướng → **WALL·E** *(Kỹ sư thực tế & Phản biện)* soi rủi ro, chi phí & tính khả thi → cả hai **chốt kết luận + 3 bước hành động ngay**.
-- **Bảng Thảo Luận kính mờ nổi (Electron Glass Panel):** kéo di chuyển tự do trên màn hình, hiển thị từng thẻ thoại thời gian thực, đồng bộ diễn hoạt 3D + giọng đọc, có nút **💾 Lưu biên bản Markdown** (`Desktop\WALL-E-Meetings\`), **📋 Copy**, và **🔑 Key** mở nhanh `config.json`.
+### 4. Phòng họp phản biện Socratic (`v0.4.0`) & Dual-Brain Council
+- **Đối thoại Socratic tự nhiên 1 hỏi → 1 đáp liền:** chuyển nhanh giữa **🏛️ Socratic** *(5 lượt đối đáp trực tiếp: EVE nêu luận điểm → WALL·E hỏi phản biện #1 → EVE đáp liền → WALL·E đào sâu #2 → EVE tinh chỉnh → Chốt 3 bước)* và **⚡ Nhanh** *(2 vòng gạch đầu dòng súc tích)*.
+- **Quay mặt vào nhau & bong bóng thoại đồng bộ giọng nói:** khi thảo luận, EVE & WALL·E tự lướt lại gần đứng song song, quay mặt vào nhau, nghiêng người theo nhịp nói/nghe và bật bong bóng chat khớp 100% với từng lượt đọc (xong tự quay về góc trên phải).
+- **Nhập chủ đề bằng Voice (`🎤`) ngay trong Phòng họp:** bấm nút **🎤** ngay trên khung thảo luận để nói chủ đề tiếng Việt; đọc trọn vẹn 100% nội dung (lọc sạch ký hiệu Markdown, emoji, gạch đầu dòng, URL khi đọc TTS; giọng **WALL·E** nhanh hơn `1.09×` với **Baritone EQ** trầm ấm, nam tính).
+- **Dẫn chứng link web bấm mở trực tiếp:** tự trích link nguồn thật từ DuckDuckGo & Wikipedia tiếng Việt thành thẻ **🔗 Nguồn web dẫn chứng** click mở ngay trên trình duyệt.
+- **Nhật ký hội thoại tự động (`🗂 Nhật ký`):** tự lưu mọi phiên họp kèm số thứ tự (`#1`, `#2`…) và ngày/giờ, hỗ trợ xem lại **📅 Theo ngày** hoặc **🔢 Theo số lần**, xuất **💾 Lưu biên bản Markdown** (`Desktop\WALL-E-Meetings\`), **📋 Copy**, và **🔑 Key** mở nhanh `config.json`.
 - **AI kép ưu tiên Gemini → LM Studio:** khi có **Google Gemini API Key**, app ưu tiên Gemini (**0 MB RAM**, phản biện sắc bén, nhận diện âm thanh trực tiếp), tự fallback sang LM Studio nếu không có key.
 
 ---
@@ -60,7 +69,7 @@ https://github.com/AISupportTop/ast_eve_walle_desktop/raw/master/video/WallE-EVE
 
 | Nói / Gõ | Nhân vật xử lý | Hành động thực tế |
 | :--- | :---: | :--- |
-| `thảo luận <chủ đề>` / bấm nút **🧠** | Cả hai (Council) | Mở Phòng họp kính mờ: EVE chiến lược ↔ WALL·E phản biện → chốt 3 bước + lưu `.md` |
+| `socratic <chủ đề>` / `thảo luận <chủ đề>` / bấm **🧠** hoặc **🎤** | Cả hai (Council) | EVE & WALL·E quay vào nhau đối đáp Socratic, kèm nguồn web, tự lưu **🗂 Nhật ký** & xuất `.md` |
 | `EVE ơi` / `WALL·E ơi` | EVE / WALL·E | Chào Sếp, mở thanh chat & chờ lệnh |
 | `mở nhạc vui vui` / `nghe nhạc lofi chill` | EVE | Tự tìm & **phát ngay** video nhạc YouTube đầu tiên |
 | `tạm dừng nhạc` / `qua bài` / `tăng âm lượng` | EVE | Điều khiển media & âm lượng Windows |
