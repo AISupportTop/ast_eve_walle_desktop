@@ -13,6 +13,8 @@
 [![Three.js](https://img.shields.io/badge/Three.js-r170-000000?style=for-the-badge&logo=threedotjs&logoColor=white)](pet.html)
 [![AI](https://img.shields.io/badge/AI-LM%20Studio%20%2B%20Gemini-8E75B2?style=for-the-badge)](#cấu-hình-ai-trò-chuyện-tự-nhiên-2-phương-án)
 
+**Design by [https://trolyaicanhan.com](https://trolyaicanhan.com) - [https://ai-support.top](https://ai-support.top)**
+
 </div>
 
 ---
@@ -145,7 +147,7 @@ ast_eve_walle_desktop/
 │   └── preload.cjs       # Cầu nối IPC an toàn (contextIsolation)
 ├── models/               # Model 3D GLB (wall-e-rigged.glb, eve.glb, ...)
 ├── vendor/               # Three.js r170 & addons chạy offline hoàn toàn
-├── video/WallE-EVE.mp4   # Video demo hoạt động của WALL·E & EVE
+├── video/                # Video demo (WallE-EVE-ThaoLuan.mp4, WallE-EVE.mp4)
 ├── .tools/               # Script kiểm tra, audit clip, STT Python, tạo shortcut Windows
 ├── pet.html              # Cảnh 3D Desktop Pet (2 nhân vật, tránh va chạm, chat/voice UI)
 ├── viewer.html           # Trình xem 3D đầy đủ (đổi skin, biểu cảm, kiểm tra clip)
@@ -163,15 +165,18 @@ Chi tiết đầy đủ xem tại **[CHANGELOG.md](CHANGELOG.md)**.
 
 | Phiên bản | Ngày | Nội dung chính |
 | :--- | :--- | :--- |
-| **`v0.3.0`** *(Hiện tại)* | 2026-12-01 | **Phòng họp thảo luận Dual-Brain Council:** tách 2 nhân cách & tư duy suy luận riêng (EVE Chiến lược/Sáng tạo + Web RAG ↔ WALL·E Thực tế/Phản biện → Chốt kết luận & 3 bước làm ngay), **Bảng Thảo Luận kính mờ Electron** kéo thả được, lưu biên bản Markdown (`Desktop\WALL-E-Meetings\`), copy 1 chạm, ưu tiên Gemini API (0 MB RAM) → LM Studio. |
+| **`v0.4.0`** *(Hiện tại)* | 2026-12-01 | **Đối thoại phản biện Socratic 1 hỏi → 1 đáp liền**, EVE & WALL·E tự quay mặt vào nhau + bong bóng thoại đồng bộ giọng nói, nút **🎤 Voice** ngay trong Phòng họp, giọng WALL·E nhanh hơn (`1.09×`) với **Baritone EQ** trầm ấm, đọc 100% không cắt chữ, lọc sạch Markdown/emoji khi đọc, **🔗 Nguồn web dẫn chứng** click mở trực tiếp, **🗂 Nhật ký hội thoại** theo ngày/số lần & video demo mới. |
+| **`v0.3.0`** | 2026-12-01 | **Phòng họp thảo luận Dual-Brain Council:** tách 2 nhân cách & tư duy suy luận riêng (EVE Chiến lược/Sáng tạo + Web RAG ↔ WALL·E Thực tế/Phản biện → Chốt kết luận & 3 bước làm ngay), **Bảng Thảo Luận kính mờ Electron** kéo thả được, lưu biên bản Markdown (`Desktop\WALL-E-Meetings\`), copy 1 chạm, ưu tiên Gemini API (0 MB RAM) → LM Studio. |
 | **`v0.2.1`** | 2026-12-01 | **Tự phát ngay video nhạc YouTube** (`play-youtube`), **tìm kiếm web thực tế (RAG: DuckDuckGo + Wikipedia tiếng Việt)** tổng hợp câu trả lời, kiến trúc **LLM-First** chống lặp & lọc sạch rò rỉ JSON, nâng cấp lọc ồn micro 16kHz + Gemini audio STT, tách câu TTS không cắt giữa chừng, và bộ **icon EVE + WALL·E + AI** (`.png`/`.ico`) cho Desktop/Tray/Installer. |
 | **`v0.2.0`** | 2026-12-01 | Desktop Pet Electron trong suốt 2 màn hình, neo góc trên phải (EVE trên, WALL·E dưới), chu kỳ đi chơi 15 phút + 12 kịch bản đối thoại, giọng đọc tiếng Việt + ra lệnh Voice `Ctrl+Shift+Space`, WALL·E giám sát & cảnh báo laptop chủ động, EVE điều khiển nhạc/thời tiết, Dual AI (LM Studio + Gemini có nhớ hội thoại), đóng gói Win 10/11 64-bit (`build:win`) & `setup.ps1`. |
 | **`v0.1.0`** | 2026-11-30 | Trình xem 3D Three.js r170 (`viewer.html`), WALL·E rigged 4 clip + 4 skin + 4 biểu cảm, EVE procedural 4 clip, vá lỗi R01–R08, bộ test `check` 12/12 + unit tests + E2E. |
-| **`v0.3.0`** *(Dự kiến)* | Kế tiếp | Wake-word rảnh tay (`Hey EVE` / `WALL·E ơi`), tự im lặng khi mở game/phim fullscreen, skin & biểu cảm riêng cho EVE, tương tác nhặt vật thể thật trên desktop. |
+| **`v0.5.0`** *(Dự kiến)* | Kế tiếp | Wake-word rảnh tay (`Hey EVE` / `WALL·E ơi`), tự im lặng khi mở game/phim fullscreen, skin & biểu cảm riêng cho EVE, tương tác nhặt vật thể thật trên desktop. |
 
 ---
 
 <div align="center">
+
+**Design by [https://trolyaicanhan.com](https://trolyaicanhan.com) - [https://ai-support.top](https://ai-support.top)**
 
 *Lưu ý bản quyền: Nhân vật WALL·E & EVE thuộc quyền sở hữu trí tuệ của Disney / Pixar. Dự án chỉ phục vụ mục đích học tập và sử dụng cá nhân.*
 
