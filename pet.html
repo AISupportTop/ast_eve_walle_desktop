@@ -405,6 +405,19 @@
     background: #66e4ff;
     color: #06131f;
   }
+  #councilForm button.c-mic-btn {
+    background: rgba(255, 255, 255, 0.11);
+    color: #eef8ff;
+    padding: 7px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+  #councilForm button.c-mic-btn:hover { background: rgba(95, 231, 255, 0.22); }
+  #councilForm button.c-mic-btn.recording {
+    background: #ef4444;
+    color: #fff;
+    border-color: #fca5a5;
+    animation: pulseMic 1s infinite;
+  }
   #councilForm button:disabled { opacity: 0.5; cursor: wait; }
 </style>
 <script type="importmap">
@@ -443,7 +456,8 @@
     <div class="c-card status">Giao chủ đề bên dưới — chế độ <b>🏛️ Phản biện Socratic</b> giúp <b>EVE</b> nêu luận điểm, <b>WALL·E</b> đặt câu hỏi truy vấn sắc bén, rồi <b>EVE</b> tự phản biện &amp; chốt giải pháp kèm nguồn web!</div>
   </div>
   <form id="councilForm" autocomplete="off">
-    <input id="councilInput" type="text" placeholder="Nhập chủ đề để EVE &amp; WALL·E thảo luận…" />
+    <input id="councilInput" type="text" placeholder="Nhập hoặc bấm 🎤 nói chủ đề để EVE &amp; WALL·E thảo luận…" />
+    <button type="button" id="councilMic" class="c-mic-btn" title="Nói chủ đề thảo luận bằng giọng nói">🎤</button>
     <button type="submit" id="councilSend">Thảo luận</button>
   </form>
 </div>
@@ -476,6 +490,7 @@ const councilHeader = document.getElementById('councilHeader');
 const councilLog = document.getElementById('councilLog');
 const councilForm = document.getElementById('councilForm');
 const councilInput = document.getElementById('councilInput');
+const councilMicBtn = document.getElementById('councilMic');
 const councilSend = document.getElementById('councilSend');
 const cHistBtn = document.getElementById('cHistBtn');
 const cModeSocraticBtn = document.getElementById('cModeSocratic');
@@ -538,6 +553,8 @@ function playRobotChime(who) {
 const speechQueue = [];
 let speakingNow = false;
 let currentAudio = null;
+let currentSpeaker = null;
+let councilReturnTimer = null;
 
 function stopSpeechQueue() {
   speechQueue.length = 0;
@@ -547,6 +564,7 @@ function stopSpeechQueue() {
   }
   if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   speakingNow = false;
+  currentSpeaker = null;
 }
 
 function attachWalleBaritoneEQ(audio) {
@@ -614,7 +632,9 @@ function attachWalleBaritoneEQ(audio) {
 async function pumpSpeechQueue() {
   if (speakingNow || !speechQueue.length) return;
   speakingNow = true;
-  const { who, clean, chime } = speechQueue.shift();
+  const { who, clean, chime, onStart, onEnd } = speechQueue.shift();
+  currentSpeaker = who;
+  try { if (typeof onStart === 'function') onStart(); } catch { /* ignore */ }
 
   try {
     if (chime) playRobotChime(who);
@@ -655,8 +675,21 @@ async function pumpSpeechQueue() {
     }
   } catch { /* ignore */ }
 
+  try { if (typeof onEnd === 'function') onEnd(); } catch { /* ignore */ }
   speakingNow = false;
-  if (speechQueue.length) pumpSpeechQueue();
+  if (speechQueue.length) {
+    pumpSpeechQueue();
+  } else {
+    currentSpeaker = null;
+    if (inCouncilStance && !councilBusy) {
+      clearTimeout(councilReturnTimer);
+      councilReturnTimer = setTimeout(() => {
+        if (inCouncilStance && !councilBusy && !speakingNow && !speechQueue.length) {
+          exitCouncilStance();
+        }
+      }, 3800);
+    }
+  }
 }
 
 function sanitizeForSpeech(rawText) {
@@ -712,13 +745,26 @@ function splitSpeechChunks(text, maxLen = 165) {
   return chunks;
 }
 
-function speakText(who, rawText) {
-  if (!soundEnabled) return;
+function speakText(who, rawText, { onStart = null, onEnd = null } = {}) {
+  if (!soundEnabled) {
+    try { if (typeof onStart === 'function') onStart(); } catch { /* ignore */ }
+    return;
+  }
   const clean = sanitizeForSpeech(rawText);
-  if (!clean) return;
+  if (!clean) {
+    try { if (typeof onStart === 'function') onStart(); } catch { /* ignore */ }
+    try { if (typeof onEnd === 'function') onEnd(); } catch { /* ignore */ }
+    return;
+  }
   const chunks = splitSpeechChunks(clean, 165);
   chunks.forEach((chunk, idx) => {
-    speechQueue.push({ who, clean: chunk, chime: idx === 0 });
+    speechQueue.push({
+      who,
+      clean: chunk,
+      chime: idx === 0,
+      onStart: idx === 0 ? onStart : null,
+      onEnd: idx === chunks.length - 1 ? onEnd : null,
+    });
   });
   pumpSpeechQueue();
 }
@@ -782,6 +828,39 @@ function getHomePosition(id) {
     return new THREE.Vector3(homeX, topY, 0);
   }
   return new THREE.Vector3(homeX, topY - 2.75 * petScale, 0);
+}
+
+// Side-by-side conversational stance on the right half of the primary display (facing each other)
+let inCouncilStance = false;
+function getCouncilPosition(id) {
+  const b = getWorldBounds(1.2, 1.0);
+  const rightEdge = THREE.MathUtils.lerp(-b.halfW, b.halfW, primaryRightFrac);
+  const centerX = Math.min(b.maxX - 2.1 * petScale, rightEdge - 3.6 * petScale);
+  const centerY = b.halfH * 0.06;
+  const gap = 1.9 * petScale;
+  if (id === 'eve') {
+    return new THREE.Vector3(centerX - gap, centerY + 0.14 * petScale, 0);
+  }
+  return new THREE.Vector3(centerX + gap, centerY - 0.1 * petScale, 0);
+}
+
+function enterCouncilStance() {
+  clearTimeout(councilReturnTimer);
+  inCouncilStance = true;
+  roamingMode = false;
+  manualRoam = false;
+  for (const a of AGENTS) {
+    if (!a.loaded) continue;
+    a.target.copy(getCouncilPosition(a.cfg.id));
+    a.state = 'council';
+  }
+}
+
+function exitCouncilStance() {
+  clearTimeout(councilReturnTimer);
+  if (!inCouncilStance) return;
+  inCouncilStance = false;
+  goHome();
 }
 
 function fitModelToHeight(root, targetHeight) {
@@ -1160,6 +1239,7 @@ async function initCharacters() {
 
 // --- Voice Recording (16kHz Mono WAV -> Electron Python Vietnamese STT) ---
 let isRecording = false;
+let voiceTarget = 'chat'; // 'chat' | 'council'
 let micStream = null;
 let micAudioCtx = null;
 let micProcessor = null;
@@ -1222,10 +1302,13 @@ function encodeWav16k(floatChunks, inputRate) {
 
 async function stopVoiceListening() {
   if (!isRecording) return;
+  const target = voiceTarget;
   isRecording = false;
   clearTimeout(micStopTimer);
   chatMicBtn.classList.remove('recording');
   chatMicBtn.textContent = '🎤';
+  councilMicBtn.classList.remove('recording');
+  councilMicBtn.textContent = '🎤';
 
   try {
     if (micProcessor) micProcessor.disconnect();
@@ -1248,10 +1331,15 @@ async function stopVoiceListening() {
 
   const res = await petBridge.stt(wav);
   if (res?.ok && res.text) {
-    chatInput.value = res.text;
     showStatusToast(`Nghe được: "${res.text}"`, 2200);
-    await handleUserMessage(res.text);
-    chatInput.value = '';
+    if (target === 'council') {
+      councilInput.value = res.text;
+      await runCouncilTopic(res.text);
+    } else {
+      chatInput.value = res.text;
+      await handleUserMessage(res.text);
+      chatInput.value = '';
+    }
   } else {
     showStatusToast('Chưa nghe rõ, Sếp nói lại giúp nhé!', 2200);
     const eve = getAgent('eve');
@@ -1259,13 +1347,18 @@ async function stopVoiceListening() {
   }
 }
 
-async function startVoiceListening() {
+async function startVoiceListening(target = 'chat') {
   if (isRecording) {
     await stopVoiceListening();
     return;
   }
+  voiceTarget = target === 'council' ? 'council' : 'chat';
   stopSpeechQueue();
-  openChat();
+  if (voiceTarget === 'council') {
+    if (!councilOpen) openCouncil();
+  } else {
+    openChat();
+  }
   try {
     micStream = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -1312,9 +1405,15 @@ async function startVoiceListening() {
     src.connect(micProcessor);
     micProcessor.connect(micAudioCtx.destination);
     isRecording = true;
-    chatMicBtn.classList.add('recording');
-    chatMicBtn.textContent = '⏹';
-    showStatusToast('🎤 Đang nghe Sếp nói… (nói tự nhiên, xong sẽ tự dừng)', 10000);
+    const activeBtn = voiceTarget === 'council' ? councilMicBtn : chatMicBtn;
+    activeBtn.classList.add('recording');
+    activeBtn.textContent = '⏹';
+    showStatusToast(
+      voiceTarget === 'council'
+        ? '🎤 Đang nghe chủ đề thảo luận… (nói xong sẽ tự mở cuộc họp)'
+        : '🎤 Đang nghe Sếp nói… (nói tự nhiên, xong sẽ tự dừng)',
+      10000
+    );
     playRobotChime('eve');
 
     // Safety cap at 10 seconds for longer natural sentences
@@ -1382,6 +1481,7 @@ function closeCouncil() {
   councilOpen = false;
   councilPanel.classList.remove('open');
   councilInput.blur();
+  if (!councilBusy && !speakingNow) exitCouncilStance();
   if (!chatOpen && !dragAgent) setIgnoreMouse(true);
 }
 
@@ -1595,6 +1695,26 @@ function removeCouncilStatusCards() {
   councilLog.querySelectorAll('.c-card.status').forEach((el) => el.remove());
 }
 
+function speakCouncilTurn(who, text, clip) {
+  const speaker = getAgent(who);
+  const other = getAgent(who === 'eve' ? 'walle' : 'eve');
+  const bubblePreview = String(text || '').trim().slice(0, 240) + (String(text || '').length > 240 ? '…' : '');
+  speakText(who, text, {
+    onStart() {
+      if (other) other.bubbleUntil = 0;
+      if (speaker) {
+        if (clip) speaker.playClip(clip, { oneshot: true });
+        speaker.say(bubblePreview, soundEnabled ? 28 : 6.5, { speak: false });
+      }
+    },
+    onEnd() {
+      if (speaker) {
+        speaker.bubbleUntil = Math.min(speaker.bubbleUntil, performance.now() / 1000 + 1.1);
+      }
+    },
+  });
+}
+
 async function runCouncilTopic(topic) {
   const clean = String(topic || '').trim();
   if (!clean || councilBusy || !petBridge?.startDiscussion) return;
@@ -1605,6 +1725,7 @@ async function runCouncilTopic(topic) {
   councilInput.value = '';
   lastMeeting = null;
   stopSpeechQueue();
+  enterCouncilStance();
 
   councilLog.innerHTML = '';
   const banner = document.createElement('div');
@@ -1615,6 +1736,12 @@ async function runCouncilTopic(topic) {
   await petBridge.startDiscussion(clean, councilMode);
   councilBusy = false;
   councilSend.disabled = false;
+  if (!speakingNow && !speechQueue.length && inCouncilStance) {
+    clearTimeout(councilReturnTimer);
+    councilReturnTimer = setTimeout(() => {
+      if (inCouncilStance && !councilBusy && !speakingNow && !speechQueue.length) exitCouncilStance();
+    }, 4500);
+  }
 }
 
 if (petBridge?.onDiscussStep) {
@@ -1643,12 +1770,8 @@ if (petBridge?.onDiscussStep) {
       const who = step.who === 'walle' ? 'walle' : 'eve';
       const cls = step.style || who;
       appendCouncilCard(cls, step.label || (who === 'walle' ? '💛 WALL·E' : '🤍 EVE'), step.text);
-      const agent = getAgent(who);
-      if (agent) {
-        agent.playClip(who === 'eve' ? (cls === 'eve-reply' ? 'EveLook' : 'EveWave') : 'Wave', { oneshot: true });
-        agent.say(step.text.slice(0, 140) + (step.text.length > 140 ? '…' : ''), 6.5, { speak: false });
-      }
-      speakText(who, step.text);
+      const clip = who === 'eve' ? (cls === 'eve-reply' ? 'EveLook' : 'EveWave') : 'Wave';
+      speakCouncilTurn(who, step.text, clip);
       return;
     }
     if (step.stage === 'eve') {
@@ -1657,45 +1780,26 @@ if (petBridge?.onDiscussStep) {
         ? (step.usedSearch ? '🤍 Vòng 1 · EVE — Luận điểm & Giả định (🌐 Web)' : '🤍 Vòng 1 · EVE — Luận điểm & Giả định')
         : (step.usedSearch ? '🤍 EVE · Chiến lược & Sáng tạo (🌐 Web)' : '🤍 EVE · Chiến lược & Sáng tạo');
       appendCouncilCard('eve', tag, step.text);
-      const eve = getAgent('eve');
-      if (eve) {
-        eve.playClip('EveWave', { oneshot: true });
-        eve.say(step.text.slice(0, 140) + (step.text.length > 140 ? '…' : ''), 6.5, { speak: false });
-      }
-      speakText('eve', step.text);
+      speakCouncilTurn('eve', step.text, 'EveWave');
       return;
     }
     if (step.stage === 'walle') {
       removeCouncilStatusCards();
       appendCouncilCard('walle', isSoc ? '💛 Vòng 2 · WALL·E — Truy vấn Socratic' : '💛 WALL·E · Thực tế & Phản biện', step.text);
-      const walle = getAgent('walle');
-      if (walle) {
-        walle.playClip('Wave', { oneshot: true });
-        walle.say(step.text.slice(0, 140) + (step.text.length > 140 ? '…' : ''), 6.5, { speak: false });
-      }
-      speakText('walle', step.text);
+      speakCouncilTurn('walle', step.text, 'Wave');
       return;
     }
     if (step.stage === 'eve-reply') {
       removeCouncilStatusCards();
       appendCouncilCard('eve-reply', '🔍 Vòng 3 · EVE — Trả lời phản biện & Tinh chỉnh', step.text);
-      const eve = getAgent('eve');
-      if (eve) {
-        eve.playClip('EveLook', { oneshot: true });
-        eve.say(step.text.slice(0, 140) + (step.text.length > 140 ? '…' : ''), 6.5, { speak: false });
-      }
-      speakText('eve', step.text);
+      speakCouncilTurn('eve', step.text, 'EveLook');
       return;
     }
     if (step.stage === 'summary') {
       removeCouncilStatusCards();
       appendCouncilCard('summary', isSoc ? '✅ Chốt Socratic & 3 bước kiểm chứng' : '✅ Kết luận & 3 bước hành động', step.text);
       appendSourcesCard(step.sources);
-      const eve = getAgent('eve');
-      if (eve) eve.playClip('EveWave', { oneshot: true });
-      const walle = getAgent('walle');
-      if (walle) walle.playClip('Wave', { oneshot: true });
-      speakText('eve', step.text);
+      speakCouncilTurn('eve', step.text, 'EveWave');
       return;
     }
     if (step.stage === 'done' && step.result) {
@@ -1710,6 +1814,7 @@ councilForm.addEventListener('submit', (e) => {
   e.preventDefault();
   runCouncilTopic(councilInput.value);
 });
+councilMicBtn.addEventListener('click', () => startVoiceListening('council'));
 cHistBtn.addEventListener('click', () => {
   if (historyOpen) {
     historyOpen = false;
@@ -2504,8 +2609,8 @@ function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
   const nowSec = performance.now() / 1000;
 
-  // 15-minute automatic roam schedule
-  if (AGENTS.every((a) => a.loaded) && !dragAgent) {
+  // 15-minute automatic roam schedule (paused during face-to-face council debate)
+  if (AGENTS.every((a) => a.loaded) && !dragAgent && !inCouncilStance) {
     if (!roamingMode) {
       nextAutoRoamIn -= dt;
       if (nextAutoRoamIn <= 0) startRoaming({ manual: false });
@@ -2536,6 +2641,27 @@ function tick() {
       desiredYaw = 0;
       agent.visual.rotation.z += (0 - agent.visual.rotation.z) * Math.min(1, dt * 10);
       agent.visual.rotation.x += (0 - agent.visual.rotation.x) * Math.min(1, dt * 10);
+    } else if (agent.state === 'council') {
+      // Side-by-side conversational stance: glide into place, then turn face-to-face!
+      tmpVec.subVectors(agent.target, agent.mover.position);
+      tmpVec.z = 0;
+      const dist = tmpVec.length();
+      if (dist > 0.08) {
+        const moveStep = Math.min(dist, agent.cfg.speed * 1.45 * dt);
+        tmpVec.normalize().multiplyScalar(moveStep);
+        agent.mover.position.x += tmpVec.x;
+        agent.mover.position.y += tmpVec.y;
+      }
+      const other = AGENTS.find((o) => o !== agent && o.loaded);
+      const faceDir = other && other.mover.position.x >= agent.mover.position.x ? 1 : -1;
+      desiredYaw = faceDir * 0.62;
+      const isTalking = currentSpeaker === agent.cfg.id;
+      const talkBob = isTalking ? Math.sin(nowSec * 7.5) * 0.065 : 0;
+      const talkTilt = isTalking ? Math.sin(nowSec * 5.2) * 0.075 : faceDir * -0.04;
+      const baseY = agent.cfg.id === 'eve' ? 0.1 + Math.sin(nowSec * 2.5) * 0.06 : 0;
+      agent.visual.position.y = THREE.MathUtils.lerp(agent.visual.position.y, baseY + Math.max(0, talkBob), Math.min(1, dt * 10));
+      agent.visual.rotation.z = THREE.MathUtils.lerp(agent.visual.rotation.z, talkTilt, Math.min(1, dt * 8));
+      agent.visual.rotation.x = THREE.MathUtils.lerp(agent.visual.rotation.x, isTalking ? 0.04 : 0, Math.min(1, dt * 8));
     } else if (agent.state === 'home') {
       // Parked at fixed top-right corner, lively subtle in-place activity
       agent.vel.set(0, 0, 0);
