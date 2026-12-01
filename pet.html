@@ -552,10 +552,10 @@ function stopSpeechQueue() {
 async function pumpSpeechQueue() {
   if (speakingNow || !speechQueue.length) return;
   speakingNow = true;
-  const { who, clean } = speechQueue.shift();
+  const { who, clean, chime } = speechQueue.shift();
 
   try {
-    playRobotChime(who);
+    if (chime) playRobotChime(who);
     const dataUrl = petBridge?.tts ? await petBridge.tts(who, clean) : null;
     if (dataUrl && soundEnabled) {
       await new Promise((resolve) => {
@@ -611,24 +611,50 @@ function sanitizeForSpeech(rawText) {
     .trim();
 }
 
+function splitSpeechChunks(text, maxLen = 165) {
+  const chunks = [];
+  const sentences = text.match(/[^.!?]+[.!?]?/g) || [text];
+  let buf = '';
+
+  const pushLongPiece = (piece) => {
+    let rest = piece.trim();
+    while (rest.length > maxLen) {
+      let cut = rest.lastIndexOf(',', maxLen);
+      if (cut < maxLen * 0.45) cut = rest.lastIndexOf(' ', maxLen);
+      if (cut < 20) cut = maxLen;
+      const head = rest.slice(0, cut + 1).trim();
+      if (head) chunks.push(head);
+      rest = rest.slice(cut + 1).trim();
+    }
+    return rest;
+  };
+
+  for (const s of sentences) {
+    const piece = s.trim();
+    if (!piece) continue;
+    if (piece.length > maxLen) {
+      if (buf) { chunks.push(buf); buf = ''; }
+      const rem = pushLongPiece(piece);
+      if (rem) buf = rem;
+    } else if ((buf + ' ' + piece).trim().length <= maxLen) {
+      buf = (buf + ' ' + piece).trim();
+    } else {
+      if (buf) chunks.push(buf);
+      buf = piece;
+    }
+  }
+  if (buf) chunks.push(buf);
+  return chunks;
+}
+
 function speakText(who, rawText) {
   if (!soundEnabled) return;
   const clean = sanitizeForSpeech(rawText);
   if (!clean) return;
-  // Split long answers into <=165 char sentence chunks so TTS never truncates smart replies
-  const sentences = clean.match(/[^.!?]+[.!?]?/g) || [clean];
-  let buf = '';
-  for (const s of sentences) {
-    const piece = s.trim();
-    if (!piece) continue;
-    if ((buf + ' ' + piece).trim().length <= 165) {
-      buf = (buf + ' ' + piece).trim();
-    } else {
-      if (buf) speechQueue.push({ who, clean: buf });
-      buf = piece.slice(0, 165);
-    }
-  }
-  if (buf) speechQueue.push({ who, clean: buf });
+  const chunks = splitSpeechChunks(clean, 165);
+  chunks.forEach((chunk, idx) => {
+    speechQueue.push({ who, clean: chunk, chime: idx === 0 });
+  });
   pumpSpeechQueue();
 }
 
@@ -1549,8 +1575,9 @@ if (petBridge?.onDiscussStep) {
       const eve = getAgent('eve');
       if (eve) {
         eve.playClip('EveWave', { oneshot: true });
-        eve.say(step.text.slice(0, 140) + (step.text.length > 140 ? '…' : ''), 5.5, { speak: true });
+        eve.say(step.text.slice(0, 140) + (step.text.length > 140 ? '…' : ''), 6.5, { speak: false });
       }
+      speakText('eve', step.text);
       return;
     }
     if (step.stage === 'walle') {
@@ -1559,8 +1586,9 @@ if (petBridge?.onDiscussStep) {
       const walle = getAgent('walle');
       if (walle) {
         walle.playClip('Wave', { oneshot: true });
-        walle.say(step.text.slice(0, 140) + (step.text.length > 140 ? '…' : ''), 5.5, { speak: true });
+        walle.say(step.text.slice(0, 140) + (step.text.length > 140 ? '…' : ''), 6.5, { speak: false });
       }
+      speakText('walle', step.text);
       return;
     }
     if (step.stage === 'eve-reply') {
@@ -1569,8 +1597,9 @@ if (petBridge?.onDiscussStep) {
       const eve = getAgent('eve');
       if (eve) {
         eve.playClip('EveLook', { oneshot: true });
-        eve.say(step.text.slice(0, 140) + (step.text.length > 140 ? '…' : ''), 5.5, { speak: true });
+        eve.say(step.text.slice(0, 140) + (step.text.length > 140 ? '…' : ''), 6.5, { speak: false });
       }
+      speakText('eve', step.text);
       return;
     }
     if (step.stage === 'summary') {
@@ -1581,7 +1610,7 @@ if (petBridge?.onDiscussStep) {
       if (eve) eve.playClip('EveWave', { oneshot: true });
       const walle = getAgent('walle');
       if (walle) walle.playClip('Wave', { oneshot: true });
-      speakText('eve', step.text.split('\n')[0] || step.text);
+      speakText('eve', step.text);
       return;
     }
     if (step.stage === 'done' && step.result) {
